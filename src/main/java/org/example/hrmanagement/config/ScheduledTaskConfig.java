@@ -2,15 +2,14 @@ package org.example.hrmanagement.config;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.example.hrmanagement.module.document.service.ContractExpireReminderService;
 import org.example.hrmanagement.module.employee.service.ProbationReminderService;
 import org.example.hrmanagement.module.task.service.TaskOverdueReminderService;
+import org.example.hrmanagement.module.task.service.TaskService;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/**
- * 定时任务：试用期提醒、任务逾期提醒、调度心跳。
- */
 @Slf4j
 @Component
 @EnableScheduling
@@ -18,11 +17,10 @@ import org.springframework.stereotype.Component;
 public class ScheduledTaskConfig {
 
     private final ProbationReminderService probationReminderService;
+    private final ContractExpireReminderService contractExpireReminderService;
     private final TaskOverdueReminderService taskOverdueReminderService;
+    private final TaskService taskService;
 
-    /**
-     * 试用期到期提醒 — 每天上午 9:00。
-     */
     @Scheduled(cron = "0 0 9 * * ?")
     public void probationReminder() {
         try {
@@ -33,10 +31,16 @@ public class ScheduledTaskConfig {
         }
     }
 
-    /**
-     * 任务逾期提醒 — 每天上午 9:30。
-     * 向未完成执行人及创建人发送站内信（同一用户同一任务每天最多 1 条）。
-     */
+    @Scheduled(cron = "0 15 9 * * ?")
+    public void contractExpireReminder() {
+        try {
+            int sent = contractExpireReminderService.runReminder();
+            log.info("[定时任务] 合同到期提醒执行完成，新发送 {} 条", sent);
+        } catch (Exception e) {
+            log.error("[定时任务] 合同到期提醒执行失败", e);
+        }
+    }
+
     @Scheduled(cron = "0 30 9 * * ?")
     public void taskOverdueReminder() {
         try {
@@ -47,9 +51,17 @@ public class ScheduledTaskConfig {
         }
     }
 
-    /**
-     * 心跳日志 — 每 30 分钟，确认调度器正常运行。
-     */
+    /** Long-overdue incomplete close — daily 10:00 after overdue reminders. */
+    @Scheduled(cron = "0 0 10 * * ?")
+    public void taskAutoCloseLongOverdue() {
+        try {
+            int closed = taskService.autoCloseLongOverdue();
+            log.info("[定时任务] 长期逾期未完成自动关闭 {} 条", closed);
+        } catch (Exception e) {
+            log.error("[定时任务] 长期逾期自动关闭失败", e);
+        }
+    }
+
     @Scheduled(fixedRate = 30 * 60 * 1000)
     public void heartbeat() {
         log.debug("[定时任务] 心跳检测 - 调度器正常运行");

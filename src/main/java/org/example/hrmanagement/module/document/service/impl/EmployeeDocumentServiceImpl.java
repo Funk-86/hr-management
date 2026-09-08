@@ -12,10 +12,12 @@ import org.example.hrmanagement.common.util.SecurityUtil;
 import org.example.hrmanagement.module.department.entity.Department;
 import org.example.hrmanagement.module.department.mapper.DepartmentMapper;
 import org.example.hrmanagement.module.document.constant.DocumentType;
+import org.example.hrmanagement.module.document.dto.ContractExpireQueryDTO;
 import org.example.hrmanagement.module.document.dto.DocumentQueryDTO;
 import org.example.hrmanagement.module.document.entity.EmployeeDocument;
 import org.example.hrmanagement.module.document.mapper.EmployeeDocumentMapper;
 import org.example.hrmanagement.module.document.service.EmployeeDocumentService;
+import org.example.hrmanagement.module.document.vo.ContractExpireVO;
 import org.example.hrmanagement.module.document.vo.DocumentFilePayload;
 import org.example.hrmanagement.module.document.vo.EmployeeDocumentVO;
 import com.aliyun.oss.model.OSSObject;
@@ -31,6 +33,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -81,6 +84,134 @@ public class EmployeeDocumentServiceImpl implements EmployeeDocumentService {
         result.setPageSize(iPage.getSize());
         result.setPages(iPage.getPages());
         return result;
+    }
+
+    @Override
+    public PageResult<ContractExpireVO> pageContractExpire(ContractExpireQueryDTO query) {
+        if (!SecurityUtil.isHrStaff()) {
+            throw new BusinessException("仅 HR / 超管可查看合同到期工作台");
+        }
+        int within = query.getWithinDays() == null || query.getWithinDays() <= 0 ? EXPIRING_DAYS : query.getWithinDays();
+        LocalDate today = LocalDate.now();
+        LocalDate end = today.plusDays(within);
+        String status = StringUtils.hasText(query.getStatus()) ? query.getStatus().trim().toUpperCase(Locale.ROOT) : "ALL";
+
+        LambdaQueryWrapper<EmployeeDocument> wrapper = new LambdaQueryWrapper<EmployeeDocument>()
+                .eq(EmployeeDocument::getDocType, DocumentType.LABOR_CONTRACT)
+                .isNotNull(EmployeeDocument::getExpireDate);
+        if ("EXPIRING".equals(status)) {
+            wrapper.ge(EmployeeDocument::getExpireDate, today).le(EmployeeDocument::getExpireDate, end);
+        } else if ("EXPIRED".equals(status)) {
+            wrapper.lt(EmployeeDocument::getExpireDate, today);
+        } else {
+            wrapper.le(EmployeeDocument::getExpireDate, end);
+        }
+
+        boolean needEmpFilter = query.getDeptId() != null || StringUtils.hasText(query.getKeyword());
+        Map<Long, Employee> empMap;
+        if (needEmpFilter) {
+            LambdaQueryWrapper<Employee> empWrapper = new LambdaQueryWrapper<Employee>()
+                    .ne(Employee::getStatus, 3)
+                    .eq(query.getDeptId() != null, Employee::getDeptId, query.getDeptId());
+            if (StringUtils.hasText(query.getKeyword())) {
+                String kw = query.getKeyword().trim();
+                empWrapper.and(w -> w.like(Employee::getName, kw).or().like(Employee::getEmpNo, kw));
+            }
+            List<Employee> employees = employeeMapper.selectList(empWrapper);
+            if (employees.isEmpty()) {
+                return PageResult.empty();
+            }
+            empMap = employees.stream().collect(Collectors.toMap(Employee::getId, e -> e, (a, b) -> a));
+            wrapper.in(EmployeeDocument::getEmployeeId, empMap.keySet());
+        } else {
+            empMap = null;
+        }
+        wrapper.orderByAsc(EmployeeDocument::getExpireDate);
+
+        IPage<EmployeeDocument> iPage = documentMapper.selectPage(
+                new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
+        List<EmployeeDocument> records = iPage.getRecords();
+        if (records == null || records.isEmpty()) {
+            return PageResult.empty();
+        }
+
+        if (empMap == null) {
+            Set<Long> ids = records.stream().map(EmployeeDocument::getEmployeeId).collect(Collectors.toSet());
+            Map<Long, Employee> loaded = employeeMapper.selectBatchIds(ids).stream()
+                    .filter(e -> e.getStatus() == null || e.getStatus() != 3)
+                    .collect(Collectors.toMap(Employee::getId, e -> e, (a, b) -> a));
+            empMap = loaded;
+            records = records.stream().filter(d -> loaded.containsKey(d.getEmployeeId())).toList();
+            if (records.isEmpty()) {
+                return PageResult.empty();
+            }
+        }
+
+        final Map<Long, Employee> employeeMap = empMap;
+
+        Set<Long> deptIds = employeeMap.values().stream()
+                .map(Employee::getDeptId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, String> deptNames = deptIds.isEmpty()
+                ? Map.of()
+                : departmentMapper.selectBatchIds(deptIds).stream()
+                .collect(Collectors.toMap(Department::getId, Department::getDeptName, (a, b) -> a));
+
+        List<ContractExpireVO> vos = new ArrayList<>();
+        for (EmployeeDocument doc : records) {
+            Employee emp = employeeMap.get(doc.getEmployeeId());
+            if (emp == null) {
+                continue;
+            }
+            ContractExpireVO vo = new ContractExpireVO();
+            vo.setDocumentId(doc.getId());
+            vo.setTitle(doc.getTitle());
+            vo.setEmployeeId(doc.getEmployeeId());
+            vo.setEmployeeName(emp.getName());
+            vo.setEmpNo(emp.getEmpNo());
+            vo.setDeptId(emp.getDeptId());
+            vo.setDeptName(emp.getDeptId() == null ? null : deptNames.get(emp.getDeptId()));
+            vo.setExpireDate(doc.getExpireDate());
+            vo.setDaysLeft(ChronoUnit.DAYS.between(today, doc.getExpireDate()));
+            vo.setRemark(doc.getRemark());
+            vos.add(vo);
+        }
+
+        PageResult<ContractExpireVO> result = new PageResult<>();
+        result.setRecords(vos);
+        result.setTotal(iPage.getTotal());
+        result.setPageNum(iPage.getCurrent());
+        result.setPageSize(iPage.getSize());
+        result.setPages(iPage.getPages());
+        return result;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void extendExpire(Long id, LocalDate expireDate, String remark) {
+        if (!SecurityUtil.isHrStaff()) {
+            throw new BusinessException("仅 HR / 超管可续签登记");
+        }
+        if (expireDate == null) {
+            throw new BusinessException("新到期日不能为空");
+        }
+        EmployeeDocument doc = documentMapper.selectById(id);
+        if (doc == null) {
+            throw new BusinessException("文档不存在");
+        }
+        if (!Objects.equals(doc.getDocType(), DocumentType.LABOR_CONTRACT)) {
+            throw new BusinessException("仅劳动合同支持延长到期日");
+        }
+        LocalDate today = LocalDate.now();
+        LocalDate min = doc.getExpireDate() == null ? today : doc.getExpireDate().isAfter(today) ? doc.getExpireDate() : today;
+        if (expireDate.isBefore(min)) {
+            throw new BusinessException("新到期日须不早于 " + min);
+        }
+        doc.setExpireDate(expireDate);
+        if (StringUtils.hasText(remark)) {
+            String old = doc.getRemark();
+            doc.setRemark(StringUtils.hasText(old) ? old + "；" + remark.trim() : remark.trim());
+        }
+        documentMapper.updateById(doc);
     }
 
     @Override

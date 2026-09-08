@@ -2,12 +2,17 @@ package org.example.hrmanagement.module.document.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.example.hrmanagement.common.annotation.OperationLog;
 import org.example.hrmanagement.common.result.PageResult;
 import org.example.hrmanagement.common.result.Result;
+import org.example.hrmanagement.module.document.dto.ContractExpireQueryDTO;
+import org.example.hrmanagement.module.document.dto.DocumentExtendExpireDTO;
 import org.example.hrmanagement.module.document.dto.DocumentQueryDTO;
+import org.example.hrmanagement.module.document.service.ContractExpireReminderService;
 import org.example.hrmanagement.module.document.service.EmployeeDocumentService;
+import org.example.hrmanagement.module.document.vo.ContractExpireVO;
 import org.example.hrmanagement.module.document.vo.DocumentFilePayload;
 import org.example.hrmanagement.module.document.vo.EmployeeDocumentVO;
 import org.springframework.core.io.InputStreamResource;
@@ -24,6 +29,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.Locale;
+import java.util.Map;
 
 @Tag(name = "员工文档")
 @RestController
@@ -32,12 +38,38 @@ import java.util.Locale;
 public class EmployeeDocumentController {
 
     private final EmployeeDocumentService employeeDocumentService;
+    private final ContractExpireReminderService contractExpireReminderService;
 
     @Operation(summary = "分页查询员工文档")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping
     public Result<PageResult<EmployeeDocumentVO>> page(DocumentQueryDTO query) {
         return Result.success(employeeDocumentService.page(query));
+    }
+
+    @Operation(summary = "合同到期工作台列表")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @GetMapping("/contract-expire")
+    public Result<PageResult<ContractExpireVO>> contractExpire(ContractExpireQueryDTO query) {
+        return Result.success(employeeDocumentService.pageContractExpire(query));
+    }
+
+    @Operation(summary = "手动触发合同到期提醒")
+    @OperationLog(module = "文档管理", value = "合同到期提醒扫描")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PostMapping("/contract-expire/remind")
+    public Result<Map<String, Integer>> remindContractExpire() {
+        int sent = contractExpireReminderService.runReminder();
+        return Result.success(Map.of("sent", sent));
+    }
+
+    @Operation(summary = "延长劳动合同到期日")
+    @OperationLog(module = "文档管理", value = "续签延长到期日")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PutMapping("/{id}/extend-expire")
+    public Result<Void> extendExpire(@PathVariable Long id, @Valid @RequestBody DocumentExtendExpireDTO dto) {
+        employeeDocumentService.extendExpire(id, dto.getExpireDate(), dto.getRemark());
+        return Result.success();
     }
 
     @Operation(summary = "上传员工文档")
