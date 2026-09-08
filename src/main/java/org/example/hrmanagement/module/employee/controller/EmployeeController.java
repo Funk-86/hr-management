@@ -14,10 +14,12 @@ import org.example.hrmanagement.module.employee.dto.EmployeeUpdateDTO;
 import org.example.hrmanagement.module.employee.excel.EmployeeExportRow;
 import org.example.hrmanagement.module.employee.service.EmployeeService;
 import org.example.hrmanagement.module.employee.service.ProbationReminderService;
+import org.example.hrmanagement.module.employee.vo.EmployeeImportResultVO;
 import org.example.hrmanagement.module.employee.vo.EmployeeVO;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 import java.util.Map;
@@ -38,8 +40,9 @@ public class EmployeeController {
             @Valid PageQuery page,
             @RequestParam(required = false) Long deptId,
             @RequestParam(required = false) Integer status,
-            @RequestParam(required = false) String keyword) {
-        return Result.success(employeeService.list(page, deptId, status, keyword));
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String roleCode) {
+        return Result.success(employeeService.list(page, deptId, status, keyword, roleCode));
     }
 
     @Operation(summary = "导出员工 Excel")
@@ -50,10 +53,26 @@ public class EmployeeController {
             HttpServletResponse response,
             @RequestParam(required = false) Long deptId,
             @RequestParam(required = false) Integer status,
-            @RequestParam(required = false) String keyword) {
-        List<EmployeeVO> list = employeeService.listForExport(deptId, status, keyword);
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String roleCode) {
+        List<EmployeeVO> list = employeeService.listForExport(deptId, status, keyword, roleCode);
         List<EmployeeExportRow> rows = list.stream().map(this::toExportRow).toList();
         ExcelExportHelper.write(response, "员工花名册.xlsx", "员工", EmployeeExportRow.class, rows);
+    }
+
+    @Operation(summary = "下载员工导入模板")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @GetMapping("/import-template")
+    public void downloadImportTemplate(HttpServletResponse response) {
+        employeeService.writeImportTemplate(response);
+    }
+
+    @Operation(summary = "导入员工 Excel")
+    @OperationLog(module = "员工管理", value = "导入员工")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PostMapping("/import")
+    public Result<EmployeeImportResultVO> importEmployees(@RequestParam("file") MultipartFile file) {
+        return Result.success(employeeService.importEmployees(file));
     }
 
     @Operation(summary = "立即执行试用期到期提醒（演示/补跑）")

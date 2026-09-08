@@ -13,6 +13,7 @@ import org.example.hrmanagement.module.document.entity.EmployeeDocument;
 import org.example.hrmanagement.module.document.mapper.EmployeeDocumentMapper;
 import org.example.hrmanagement.module.employee.entity.Employee;
 import org.example.hrmanagement.module.employee.mapper.EmployeeMapper;
+import org.example.hrmanagement.module.employee.service.EmployeeService;
 import org.example.hrmanagement.module.personnel.dto.PersonnelApproveDTO;
 import org.example.hrmanagement.module.personnel.dto.PersonnelChangeCreateDTO;
 import org.example.hrmanagement.module.personnel.dto.PersonnelChangeQueryDTO;
@@ -22,6 +23,7 @@ import org.example.hrmanagement.module.personnel.service.PersonnelChangeService;
 import org.example.hrmanagement.module.personnel.vo.PersonnelChangeVO;
 import org.example.hrmanagement.module.position.entity.Position;
 import org.example.hrmanagement.module.position.mapper.PositionMapper;
+import org.example.hrmanagement.module.position.roledict.service.PositionRoleDictService;
 import org.example.hrmanagement.module.salary.entity.SalaryBaseDict;
 import org.example.hrmanagement.module.salary.mapper.SalaryBaseDictMapper;
 import org.springframework.stereotype.Service;
@@ -53,6 +55,8 @@ public class PersonnelChangeServiceImpl implements PersonnelChangeService {
     private final PositionMapper positionMapper;
     private final SalaryBaseDictMapper salaryBaseDictMapper;
     private final EmployeeDocumentMapper documentMapper;
+    private final PositionRoleDictService positionRoleDictService;
+    private final EmployeeService employeeService;
 
     @Override
     public PageResult<PersonnelChangeVO> page(PersonnelChangeQueryDTO query) {
@@ -220,6 +224,10 @@ public class PersonnelChangeServiceImpl implements PersonnelChangeService {
                 emp.setDeptId(change.getToDeptId());
                 emp.setPositionId(change.getToPositionId());
                 employeeMapper.updateById(emp);
+                String targetRole = positionRoleDictService.resolveRoleCode(change.getToPositionId());
+                if (StringUtils.hasText(targetRole)) {
+                    employeeService.replaceAssignableRole(emp.getId(), targetRole);
+                }
             }
             case 2 -> {
                 emp.setBaseSalary(change.getNewSalary());
@@ -380,6 +388,7 @@ public class PersonnelChangeServiceImpl implements PersonnelChangeService {
         Map<Long, String> posNames = posIds.isEmpty() ? Map.of()
                 : positionMapper.selectBatchIds(posIds).stream()
                 .collect(Collectors.toMap(Position::getId, Position::getPositionName, (a, b) -> a));
+        Map<Long, String> positionRoleMap = positionRoleDictService.resolveRoleCodes(posIds);
 
         Set<Long> onboardEmpIds = list.stream()
                 .filter(c -> Objects.equals(c.getChangeType(), 4))
@@ -433,6 +442,10 @@ public class PersonnelChangeServiceImpl implements PersonnelChangeService {
             vo.setCreatedAt(c.getCreatedAt());
             if (Objects.equals(c.getChangeType(), 4)) {
                 vo.setContractDocCount(docCountMap.getOrDefault(c.getEmployeeId(), 0L).intValue());
+            }
+            if (Objects.equals(c.getChangeType(), 1)) {
+                vo.setFromRoleCode(positionRoleMap.get(c.getFromPositionId()));
+                vo.setToRoleCode(positionRoleMap.get(c.getToPositionId()));
             }
             return vo;
         }).toList();

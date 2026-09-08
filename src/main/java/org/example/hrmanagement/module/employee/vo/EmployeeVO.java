@@ -53,4 +53,6 @@ public class EmployeeVO {
     private String remark;
     private String deptName;
     private String positionName;
+    /** 系统角色编码（关联登录账号） */
+    private String roleCode;
 }

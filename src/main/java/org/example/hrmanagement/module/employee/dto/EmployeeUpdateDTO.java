@@ -30,4 +30,9 @@ public class EmployeeUpdateDTO {
      */
     @Size(min = 6, max = 64, message = "密码长度必须在6-64之间")
     private String password;
+
+    /**
+     * 系统角色编码（可选）。仅 HR/超管可修改；不允许 SUPER_ADMIN。
+     */
+    private String roleCode;
 }

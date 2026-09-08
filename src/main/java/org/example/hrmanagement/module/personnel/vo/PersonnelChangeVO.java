@@ -39,4 +39,8 @@ public class PersonnelChangeVO {
     private LocalDateTime createdAt;
     /** 入职完善：已关联合同类文档数 */
     private Integer contractDocCount;
+    /** 调岗：原岗位对应字典角色（若有） */
+    private String fromRoleCode;
+    /** 调岗：目标岗位对应字典角色（若有） */
+    private String toRoleCode;
 }

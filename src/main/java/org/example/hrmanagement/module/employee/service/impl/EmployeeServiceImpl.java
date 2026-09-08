@@ -4,7 +4,6 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.hrmanagement.common.dto.PageQuery;
 import org.example.hrmanagement.common.exception.BusinessException;
@@ -20,27 +19,42 @@ import org.example.hrmanagement.module.auth.mapper.UserMapper;
 import org.example.hrmanagement.module.auth.mapper.UserRoleMapper;
 import org.example.hrmanagement.module.department.entity.Department;
 import org.example.hrmanagement.module.department.mapper.DepartmentMapper;
+import com.alibaba.excel.EasyExcel;
+import jakarta.servlet.http.HttpServletResponse;
+import org.example.hrmanagement.common.excel.ExcelExportHelper;
 import org.example.hrmanagement.module.employee.dto.EmployeeCreateDTO;
 import org.example.hrmanagement.module.employee.dto.EmployeeUpdateDTO;
 import org.example.hrmanagement.module.employee.entity.Employee;
+import org.example.hrmanagement.module.employee.excel.EmployeeImportRow;
 import org.example.hrmanagement.module.employee.mapper.EmployeeMapper;
 import org.example.hrmanagement.module.employee.service.EmployeeService;
+import org.example.hrmanagement.module.employee.vo.EmployeeImportFailureVO;
+import org.example.hrmanagement.module.employee.vo.EmployeeImportResultVO;
 import org.example.hrmanagement.module.employee.vo.EmployeeVO;
 import org.example.hrmanagement.module.position.entity.Position;
 import org.example.hrmanagement.module.position.mapper.PositionMapper;
+import org.example.hrmanagement.module.position.roledict.service.PositionRoleDictService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class EmployeeServiceImpl implements EmployeeService {
     private final EmployeeMapper employeeMapper;
     private final DepartmentMapper departmentMapper;
@@ -51,13 +65,43 @@ public class EmployeeServiceImpl implements EmployeeService {
     private final PasswordEncoder passwordEncoder;
     private final AvatarService avatarService;
     private final EmployeeDataScope employeeDataScope;
-
+    private final PositionRoleDictService positionRoleDictService;
+    private final TransactionTemplate transactionTemplate;
 
     private static final int EXPORT_LIMIT = 5000;
+    private static final String DEFAULT_IMPORT_PASSWORD = "Emp@123456";
+    private static final List<String> ASSIGNABLE_ROLE_PRIORITY = List.of(
+            "HR_ADMIN", "DEPT_MANAGER", "EMPLOYEE");
+
+    public EmployeeServiceImpl(
+            EmployeeMapper employeeMapper,
+            DepartmentMapper departmentMapper,
+            PositionMapper positionMapper,
+            UserMapper userMapper,
+            RoleMapper roleMapper,
+            UserRoleMapper userRoleMapper,
+            PasswordEncoder passwordEncoder,
+            AvatarService avatarService,
+            EmployeeDataScope employeeDataScope,
+            PositionRoleDictService positionRoleDictService,
+            PlatformTransactionManager transactionManager) {
+        this.employeeMapper = employeeMapper;
+        this.departmentMapper = departmentMapper;
+        this.positionMapper = positionMapper;
+        this.userMapper = userMapper;
+        this.roleMapper = roleMapper;
+        this.userRoleMapper = userRoleMapper;
+        this.passwordEncoder = passwordEncoder;
+        this.avatarService = avatarService;
+        this.employeeDataScope = employeeDataScope;
+        this.positionRoleDictService = positionRoleDictService;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
+    }
 
     @Override
-    public PageResult<EmployeeVO> list(PageQuery page, Long deptId, Integer status, String keyword) {
-        LambdaQueryWrapper<Employee> wrapper = buildListWrapper(deptId, status, keyword);
+    public PageResult<EmployeeVO> list(
+            PageQuery page, Long deptId, Integer status, String keyword, String roleCode) {
+        LambdaQueryWrapper<Employee> wrapper = buildListWrapper(deptId, status, keyword, roleCode);
 
         IPage<Employee> iPage = employeeMapper.selectPage(
                 new Page<>(page.getPageNum(), page.getPageSize()), wrapper);
@@ -79,8 +123,9 @@ public class EmployeeServiceImpl implements EmployeeService {
     }
 
     @Override
-    public List<EmployeeVO> listForExport(Long deptId, Integer status, String keyword) {
-        LambdaQueryWrapper<Employee> wrapper = buildListWrapper(deptId, status, keyword);
+    public List<EmployeeVO> listForExport(
+            Long deptId, Integer status, String keyword, String roleCode) {
+        LambdaQueryWrapper<Employee> wrapper = buildListWrapper(deptId, status, keyword, roleCode);
         wrapper.last("LIMIT " + (EXPORT_LIMIT + 1));
         List<Employee> list = employeeMapper.selectList(wrapper);
         if (list.size() > EXPORT_LIMIT) {
@@ -90,7 +135,7 @@ public class EmployeeServiceImpl implements EmployeeService {
     }
 
     private LambdaQueryWrapper<Employee> buildListWrapper(
-            Long deptId, Integer status, String keyword) {
+            Long deptId, Integer status, String keyword, String roleCode) {
         LambdaQueryWrapper<Employee> wrapper = new LambdaQueryWrapper<>();
         if (SecurityUtil.hasRole("DEPT_MANAGER") && !SecurityUtil.isHrStaff()) {
             Long scopeDeptId = SecurityUtil.requireDeptId();
@@ -111,6 +156,21 @@ public class EmployeeServiceImpl implements EmployeeService {
                     .or().like(Employee::getEmpNo, kw)
                     .or().like(Employee::getPhone, kw));
         }
+        if (StringUtils.hasText(roleCode)) {
+            String code = roleCode.trim();
+            wrapper.apply("""
+                    EXISTS (
+                      SELECT 1 FROM sys_user u
+                      INNER JOIN sys_user_role ur ON u.id = ur.user_id
+                      INNER JOIN sys_role r ON r.id = ur.role_id
+                      WHERE u.employee_id = hr_employee.id
+                        AND u.deleted = 0
+                        AND r.deleted = 0
+                        AND r.status = 1
+                        AND r.role_code = {0}
+                    )
+                    """, code);
+        }
         wrapper.orderByDesc(Employee::getCreatedAt);
         return wrapper;
     }
@@ -121,11 +181,15 @@ public class EmployeeServiceImpl implements EmployeeService {
         }
         Set<Long> deptIds = list.stream()
                 .map(Employee::getDeptId)
-                .filter(id -> id != null)
+                .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
         Set<Long> positionIds = list.stream()
                 .map(Employee::getPositionId)
-                .filter(id -> id != null)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Set<Long> employeeIds = list.stream()
+                .map(Employee::getId)
+                .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
 
         Map<Long, String> deptNameMap = deptIds.isEmpty()
@@ -136,12 +200,78 @@ public class EmployeeServiceImpl implements EmployeeService {
                 ? Map.of()
                 : positionMapper.selectBatchIds(positionIds).stream()
                         .collect(Collectors.toMap(Position::getId, Position::getPositionName));
+        Map<Long, String> roleCodeMap = loadPrimaryRoleCodeMap(employeeIds);
 
         return list.stream()
-                .map(employee -> toVO(employee,
-                        deptNameMap.get(employee.getDeptId()),
-                        positionNameMap.get(employee.getPositionId())))
+                .map(employee -> {
+                    EmployeeVO vo = toVO(employee,
+                            deptNameMap.get(employee.getDeptId()),
+                            positionNameMap.get(employee.getPositionId()));
+                    vo.setRoleCode(roleCodeMap.get(employee.getId()));
+                    return vo;
+                })
                 .collect(Collectors.toList());
+    }
+
+    /** 每个员工取一个展示角色：HR_ADMIN > DEPT_MANAGER > EMPLOYEE > 其他首个 */
+    private Map<Long, String> loadPrimaryRoleCodeMap(Set<Long> employeeIds) {
+        if (employeeIds == null || employeeIds.isEmpty()) {
+            return Map.of();
+        }
+        List<User> users = userMapper.selectList(
+                new LambdaQueryWrapper<User>().in(User::getEmployeeId, employeeIds));
+        if (users.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, Long> empToUserId = users.stream()
+                .filter(u -> u.getEmployeeId() != null)
+                .collect(Collectors.toMap(User::getEmployeeId, User::getId, (a, b) -> a));
+        Set<Long> userIds = empToUserId.values().stream().collect(Collectors.toSet());
+        if (userIds.isEmpty()) {
+            return Map.of();
+        }
+        List<UserRole> userRoles = userRoleMapper.selectList(
+                new LambdaQueryWrapper<UserRole>().in(UserRole::getUserId, userIds));
+        if (userRoles.isEmpty()) {
+            return Map.of();
+        }
+        Set<Long> roleIds = userRoles.stream()
+                .map(UserRole::getRoleId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, String> roleIdToCode = roleIds.isEmpty()
+                ? Map.of()
+                : roleMapper.selectBatchIds(roleIds).stream()
+                        .filter(r -> r.getStatus() != null && r.getStatus() == 1)
+                        .collect(Collectors.toMap(Role::getId, Role::getRoleCode, (a, b) -> a));
+
+        Map<Long, List<String>> userRoleCodes = new HashMap<>();
+        for (UserRole ur : userRoles) {
+            String code = roleIdToCode.get(ur.getRoleId());
+            if (code == null) {
+                continue;
+            }
+            userRoleCodes.computeIfAbsent(ur.getUserId(), k -> new ArrayList<>()).add(code);
+        }
+
+        Map<Long, String> result = new HashMap<>();
+        empToUserId.forEach((empId, userId) -> {
+            List<String> codes = userRoleCodes.getOrDefault(userId, List.of());
+            result.put(empId, pickPrimaryRoleCode(codes));
+        });
+        return result;
+    }
+
+    private String pickPrimaryRoleCode(List<String> codes) {
+        if (codes == null || codes.isEmpty()) {
+            return null;
+        }
+        for (String preferred : ASSIGNABLE_ROLE_PRIORITY) {
+            if (codes.contains(preferred)) {
+                return preferred;
+            }
+        }
+        return codes.get(0);
     }
 
     @Override
@@ -172,7 +302,14 @@ public class EmployeeServiceImpl implements EmployeeService {
             throw new BusinessException("员工关联的岗位不存在");
         }
 
-        return toVO(employee, department.getDeptName(), position.getPositionName());
+        return toVOWithRole(employee, department.getDeptName(), position.getPositionName());
+    }
+
+    private EmployeeVO toVOWithRole(Employee employee, String deptName, String positionName) {
+        EmployeeVO vo = toVO(employee, deptName, positionName);
+        Map<Long, String> roleMap = loadPrimaryRoleCodeMap(Set.of(employee.getId()));
+        vo.setRoleCode(roleMap.get(employee.getId()));
+        return vo;
     }
 
     @Override
@@ -207,8 +344,11 @@ public class EmployeeServiceImpl implements EmployeeService {
         }
 
         String roleCode = dto.getRoleCode() != null && !dto.getRoleCode().isBlank()
-                ? dto.getRoleCode()
-                : "EMPLOYEE";
+                ? dto.getRoleCode().trim()
+                : positionRoleDictService.resolveRoleCode(dto.getPositionId());
+        if (roleCode == null || roleCode.isBlank()) {
+            roleCode = "EMPLOYEE";
+        }
         if ("SUPER_ADMIN".equals(roleCode)) {
             throw new BusinessException("不允许通过员工开户创建超级管理员");
         }
@@ -310,6 +450,229 @@ public class EmployeeServiceImpl implements EmployeeService {
                     .eq(User::getId, user.getId())
                     .set(User::getPassword, passwordEncoder.encode(dto.getPassword().trim())));
         }
+
+        if (dto.getRoleCode() != null && !dto.getRoleCode().isBlank()) {
+            updateEmployeeRole(id, dto.getRoleCode().trim());
+        }
+    }
+
+    private void updateEmployeeRole(Long employeeId, String roleCode) {
+        if (!SecurityUtil.isHrStaff()) {
+            throw new BusinessException("仅 HR 管理员或超级管理员可修改员工系统角色");
+        }
+        replaceAssignableRole(employeeId, roleCode);
+    }
+
+    @Override
+    public void replaceAssignableRole(Long employeeId, String roleCode) {
+        if (employeeId == null || !StringUtils.hasText(roleCode)) {
+            return;
+        }
+        String code = roleCode.trim();
+        if ("SUPER_ADMIN".equals(code)) {
+            throw new BusinessException("不允许将员工角色设置为超级管理员");
+        }
+        if (!ASSIGNABLE_ROLE_PRIORITY.contains(code)) {
+            throw new BusinessException("不支持的角色编码");
+        }
+        User user = userMapper.selectOne(
+                new LambdaQueryWrapper<User>().eq(User::getEmployeeId, employeeId));
+        if (user == null) {
+            throw new BusinessException("该员工未关联登录账号，无法修改角色");
+        }
+        List<UserRole> existing = userRoleMapper.selectList(
+                new LambdaQueryWrapper<UserRole>().eq(UserRole::getUserId, user.getId()));
+        if (!existing.isEmpty()) {
+            Set<Long> roleIds = existing.stream()
+                    .map(UserRole::getRoleId)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toSet());
+            if (!roleIds.isEmpty()) {
+                boolean isSuper = roleMapper.selectBatchIds(roleIds).stream()
+                        .anyMatch(r -> "SUPER_ADMIN".equals(r.getRoleCode()));
+                if (isSuper) {
+                    log.info("跳过角色同步：员工账号含 SUPER_ADMIN, employeeId={}", employeeId);
+                    return;
+                }
+            }
+        }
+        Role role = roleMapper.selectOne(
+                new LambdaQueryWrapper<Role>()
+                        .eq(Role::getRoleCode, code)
+                        .eq(Role::getStatus, 1));
+        if (role == null) {
+            throw new BusinessException("角色不存在或已禁用");
+        }
+        userRoleMapper.delete(
+                new LambdaQueryWrapper<UserRole>().eq(UserRole::getUserId, user.getId()));
+        UserRole userRole = new UserRole();
+        userRole.setUserId(user.getId());
+        userRole.setRoleId(role.getId());
+        userRoleMapper.insert(userRole);
+        log.info("员工角色已更新: employeeId={}, role={}", employeeId, code);
+    }
+
+    @Override
+    public void writeImportTemplate(HttpServletResponse response) {
+        EmployeeImportRow sample = new EmployeeImportRow();
+        sample.setEmpNo("E1001");
+        sample.setName("张三");
+        sample.setUsername("zhangsan");
+        sample.setPassword(DEFAULT_IMPORT_PASSWORD);
+        sample.setDeptCode("TECH");
+        sample.setPositionCode("DEV_JR");
+        sample.setGender("男");
+        sample.setPhone("13800000000");
+        sample.setEmail("zhangsan@example.com");
+        sample.setHireDate("2026-01-01");
+        sample.setRoleCode("");
+        ExcelExportHelper.write(
+                response, "员工导入模板.xlsx", "员工导入", EmployeeImportRow.class, List.of(sample));
+    }
+
+    @Override
+    public EmployeeImportResultVO importEmployees(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException("请上传 Excel 文件");
+        }
+        List<EmployeeImportRow> rows;
+        try {
+            rows = EasyExcel.read(file.getInputStream())
+                    .head(EmployeeImportRow.class)
+                    .sheet()
+                    .doReadSync();
+        } catch (Exception e) {
+            throw new BusinessException("解析 Excel 失败：" + e.getMessage());
+        }
+        if (rows == null || rows.isEmpty()) {
+            throw new BusinessException("Excel 无有效数据");
+        }
+
+        EmployeeImportResultVO result = new EmployeeImportResultVO();
+        int excelRow = 1; // header is row 1
+        for (EmployeeImportRow row : rows) {
+            excelRow++;
+            if (isBlankRow(row)) {
+                continue;
+            }
+            try {
+                transactionTemplate.executeWithoutResult(status -> insertFromImportRow(row));
+                result.setSuccessCount(result.getSuccessCount() + 1);
+            } catch (BusinessException e) {
+                result.setFailCount(result.getFailCount() + 1);
+                result.getFailures().add(new EmployeeImportFailureVO(
+                        excelRow, row.getEmpNo(), e.getMessage()));
+            } catch (Exception e) {
+                result.setFailCount(result.getFailCount() + 1);
+                result.getFailures().add(new EmployeeImportFailureVO(
+                        excelRow, row.getEmpNo(), e.getMessage() == null ? "导入失败" : e.getMessage()));
+            }
+        }
+        return result;
+    }
+
+    private boolean isBlankRow(EmployeeImportRow row) {
+        return !StringUtils.hasText(row.getEmpNo())
+                && !StringUtils.hasText(row.getName())
+                && !StringUtils.hasText(row.getUsername())
+                && !StringUtils.hasText(row.getDeptCode())
+                && !StringUtils.hasText(row.getPositionCode());
+    }
+
+    private void insertFromImportRow(EmployeeImportRow row) {
+        if (!StringUtils.hasText(row.getEmpNo())) {
+            throw new BusinessException("工号不能为空");
+        }
+        if (!StringUtils.hasText(row.getName())) {
+            throw new BusinessException("姓名不能为空");
+        }
+        if (!StringUtils.hasText(row.getUsername())) {
+            throw new BusinessException("用户名不能为空");
+        }
+        if (!StringUtils.hasText(row.getDeptCode())) {
+            throw new BusinessException("部门编码不能为空");
+        }
+        if (!StringUtils.hasText(row.getPositionCode())) {
+            throw new BusinessException("岗位编码不能为空");
+        }
+        if (!StringUtils.hasText(row.getHireDate())) {
+            throw new BusinessException("入职日期不能为空");
+        }
+
+        Department department = departmentMapper.selectOne(
+                new LambdaQueryWrapper<Department>()
+                        .eq(Department::getDeptCode, row.getDeptCode().trim())
+                        .last("LIMIT 1"));
+        if (department == null) {
+            throw new BusinessException("部门编码不存在：" + row.getDeptCode());
+        }
+        Position position = positionMapper.selectOne(
+                new LambdaQueryWrapper<Position>()
+                        .eq(Position::getPositionCode, row.getPositionCode().trim())
+                        .last("LIMIT 1"));
+        if (position == null) {
+            throw new BusinessException("岗位编码不存在：" + row.getPositionCode());
+        }
+        if (!Objects.equals(position.getDeptId(), department.getId())) {
+            throw new BusinessException("岗位不属于该部门");
+        }
+
+        LocalDate hireDate;
+        try {
+            hireDate = parseHireDate(row.getHireDate().trim());
+        } catch (DateTimeParseException e) {
+            throw new BusinessException("入职日期格式错误，请用 yyyy-MM-dd");
+        }
+
+        String roleCode = null;
+        if (StringUtils.hasText(row.getRoleCode())) {
+            roleCode = row.getRoleCode().trim();
+        } else {
+            roleCode = positionRoleDictService.resolveRoleCode(position.getId());
+        }
+        if (!StringUtils.hasText(roleCode)) {
+            roleCode = "EMPLOYEE";
+        }
+
+        String password = StringUtils.hasText(row.getPassword())
+                ? row.getPassword().trim()
+                : DEFAULT_IMPORT_PASSWORD;
+
+        EmployeeCreateDTO dto = new EmployeeCreateDTO();
+        dto.setEmpNo(row.getEmpNo().trim());
+        dto.setName(row.getName().trim());
+        dto.setUsername(row.getUsername().trim());
+        dto.setPassword(password);
+        dto.setDeptId(department.getId());
+        dto.setPositionId(position.getId());
+        dto.setHireDate(hireDate);
+        dto.setPhone(StringUtils.hasText(row.getPhone()) ? row.getPhone().trim() : null);
+        dto.setEmail(StringUtils.hasText(row.getEmail()) ? row.getEmail().trim() : null);
+        dto.setGender(parseGender(row.getGender()));
+        dto.setStatus(1);
+        dto.setEmploymentType(1);
+        dto.setRoleCode(roleCode);
+        insert(dto);
+    }
+
+    private LocalDate parseHireDate(String raw) {
+        String v = raw.replace('/', '-').trim();
+        try {
+            return LocalDate.parse(v, DateTimeFormatter.ISO_LOCAL_DATE);
+        } catch (DateTimeParseException e) {
+            return LocalDate.parse(v, DateTimeFormatter.ofPattern("yyyy-M-d"));
+        }
+    }
+
+    private Integer parseGender(String gender) {
+        if (!StringUtils.hasText(gender)) {
+            return 1;
+        }
+        String g = gender.trim();
+        if ("女".equals(g) || "2".equals(g)) {
+            return 2;
+        }
+        return 1;
     }
 
     @Override
