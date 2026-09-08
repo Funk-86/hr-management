@@ -3,9 +3,9 @@ package org.example.hrmanagement.module.attendance.controller;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import org.example.hrmanagement.common.dto.PageQuery;
 import org.example.hrmanagement.common.result.PageResult;
 import org.example.hrmanagement.common.result.Result;
+import org.example.hrmanagement.module.attendance.dto.AttendanceAdvanceQueryDTO;
 import org.example.hrmanagement.module.attendance.dto.AttendanceAppealCreateDTO;
 import org.example.hrmanagement.module.attendance.dto.AttendanceApproveDTO;
 import org.example.hrmanagement.module.attendance.dto.FieldWorkCreateDTO;
@@ -18,7 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-@Tag(name = "考勤进阶（加班/申诉/外勤）")
+@Tag(name = "考勤进阶（加班/补卡/外勤）")
 @RestController
 @RequestMapping("/attendance")
 public class AttendanceAdvanceController {
@@ -36,8 +36,8 @@ public class AttendanceAdvanceController {
 
     @GetMapping("/overtime/requests")
     @PreAuthorize("hasAuthority('feat.attendance.self') or hasAuthority('feat.attendance.approve')")
-    public Result<PageResult<OvertimeRequestVO>> listOvertime(@Valid PageQuery page) {
-        return Result.success(advanceService.listOvertime(page));
+    public Result<PageResult<OvertimeRequestVO>> listOvertime(@Valid AttendanceAdvanceQueryDTO query) {
+        return Result.success(advanceService.listOvertime(query));
     }
 
     @PreAuthorize("hasAuthority('feat.attendance.approve')")
@@ -68,10 +68,11 @@ public class AttendanceAdvanceController {
         return Result.success();
     }
 
+    @Operation(summary = "补卡申请列表")
     @GetMapping("/appeals")
     @PreAuthorize("hasAuthority('feat.attendance.self') or hasAuthority('feat.attendance.approve')")
-    public Result<PageResult<AttendanceAppealVO>> listAppeals(@Valid PageQuery page) {
-        return Result.success(advanceService.listAppeals(page));
+    public Result<PageResult<AttendanceAppealVO>> listAppeals(@Valid AttendanceAdvanceQueryDTO query) {
+        return Result.success(advanceService.listAppeals(query));
     }
 
     @PreAuthorize("hasAuthority('feat.attendance.approve')")
@@ -104,8 +105,8 @@ public class AttendanceAdvanceController {
 
     @GetMapping("/field-work/requests")
     @PreAuthorize("hasAuthority('feat.attendance.self') or hasAuthority('feat.attendance.approve')")
-    public Result<PageResult<FieldWorkRequestVO>> listFieldWork(@Valid PageQuery page) {
-        return Result.success(advanceService.listFieldWork(page));
+    public Result<PageResult<FieldWorkRequestVO>> listFieldWork(@Valid AttendanceAdvanceQueryDTO query) {
+        return Result.success(advanceService.listFieldWork(query));
     }
 
     @PreAuthorize("hasAuthority('feat.attendance.approve')")
