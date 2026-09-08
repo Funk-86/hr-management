@@ -80,22 +80,6 @@ public class DashboardServiceImpl implements DashboardService {
         long pendingApprovals = leaveRequestMapper.selectCount(
                 new LambdaQueryWrapper<LeaveRequest>().eq(LeaveRequest::getStatus, 0));
 
-        // 部门人数分布
-        List<Department> depts = departmentMapper.selectList(null);
-        Map<Long, String> deptNameMap = depts.stream()
-                .collect(Collectors.toMap(Department::getId, Department::getDeptName));
-        Map<String, Long> deptDistribution = new LinkedHashMap<>();
-        for (Department dept : depts) {
-            if (dept.getParentId() != null && dept.getParentId() != 0) {
-                continue; // 只统计一级部门
-            }
-            long count = employeeMapper.selectCount(
-                    new LambdaQueryWrapper<Employee>()
-                            .eq(Employee::getDeptId, dept.getId())
-                            .in(Employee::getStatus, 1, 2));
-            deptDistribution.put(dept.getDeptName(), count);
-        }
-
         DashboardVO vo = new DashboardVO();
         vo.setYear(year);
         vo.setMonth(month);
@@ -103,7 +87,7 @@ public class DashboardServiceImpl implements DashboardService {
         vo.setTotalEmployees(totalEmployees);
         vo.setNewHiresThisMonth(newHiresThisMonth);
         vo.setPendingApprovals(pendingApprovals);
-        vo.setDepartmentDistribution(deptDistribution);
+        vo.setDepartmentDistribution(buildDepartmentDistribution());
         vo.setProjectCount(projectService.countMyActiveProjects());
 
         // 个人考勤日历
@@ -179,19 +163,7 @@ public class DashboardServiceImpl implements DashboardService {
                 new LambdaQueryWrapper<Employee>().in(Employee::getStatus, 1, 2));
         vo.setTotalEmployees(totalEmployees == null ? 0L : totalEmployees);
 
-        List<Department> depts = departmentMapper.selectList(null);
-        Map<String, Long> deptDistribution = new LinkedHashMap<>();
-        for (Department dept : depts) {
-            if (dept.getParentId() != null && dept.getParentId() != 0) {
-                continue;
-            }
-            long count = employeeMapper.selectCount(
-                    new LambdaQueryWrapper<Employee>()
-                            .eq(Employee::getDeptId, dept.getId())
-                            .in(Employee::getStatus, 1, 2));
-            deptDistribution.put(dept.getDeptName(), count);
-        }
-        vo.setDepartmentDistribution(deptDistribution);
+        vo.setDepartmentDistribution(buildDepartmentDistribution());
 
         LocalDate start = ym.atDay(1);
         LocalDate endExclusive = ym.plusMonths(1).atDay(1);
@@ -247,5 +219,85 @@ public class DashboardServiceImpl implements DashboardService {
         vo.setProjectCompletionRate(pt == 0 ? 0 : (int) Math.round(pd * 100.0 / pt));
 
         return vo;
+    }
+
+    /**
+     * 人力分布：按挂在根部门下的一级部门统计（含该部门全部下级的在职/试用员工）。
+     * 直接挂在根上的员工计入根部门名称。
+     */
+    private Map<String, Long> buildDepartmentDistribution() {
+        List<Department> depts = departmentMapper.selectList(null);
+        if (depts == null || depts.isEmpty()) {
+            return Map.of();
+        }
+
+        Set<Long> rootIds = depts.stream()
+                .filter(d -> d.getParentId() == null || d.getParentId() == 0L)
+                .map(Department::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        Map<Long, List<Long>> childrenMap = new HashMap<>();
+        for (Department d : depts) {
+            if (d.getId() == null) {
+                continue;
+            }
+            Long pid = d.getParentId() == null ? 0L : d.getParentId();
+            childrenMap.computeIfAbsent(pid, k -> new ArrayList<>()).add(d.getId());
+        }
+
+        List<Employee> activeEmployees = employeeMapper.selectList(
+                new LambdaQueryWrapper<Employee>().in(Employee::getStatus, 1, 2));
+        Map<Long, Long> empCountByDept = new HashMap<>();
+        for (Employee e : activeEmployees) {
+            if (e.getDeptId() == null) {
+                continue;
+            }
+            empCountByDept.merge(e.getDeptId(), 1L, Long::sum);
+        }
+
+        Map<String, Long> result = new LinkedHashMap<>();
+        // 一级业务部门：父级是根
+        List<Department> firstLevel = depts.stream()
+                .filter(d -> d.getParentId() != null && rootIds.contains(d.getParentId()))
+                .sorted(Comparator.comparing(Department::getSortOrder, Comparator.nullsLast(Integer::compareTo))
+                        .thenComparing(Department::getId))
+                .toList();
+
+        for (Department dept : firstLevel) {
+            Set<Long> scope = new HashSet<>();
+            collectDescendantIds(dept.getId(), childrenMap, scope);
+            long count = scope.stream().mapToLong(id -> empCountByDept.getOrDefault(id, 0L)).sum();
+            result.put(dept.getDeptName(), count);
+        }
+
+        // 根节点直属员工（未挂到子部门）
+        for (Department root : depts) {
+            if (root.getId() == null || !rootIds.contains(root.getId())) {
+                continue;
+            }
+            long direct = empCountByDept.getOrDefault(root.getId(), 0L);
+            if (direct > 0) {
+                result.put(root.getDeptName() + "（直属）", direct);
+            }
+        }
+
+        // 无部门归属
+        long unassigned = activeEmployees.stream().filter(e -> e.getDeptId() == null).count();
+        if (unassigned > 0) {
+            result.put("未分配部门", unassigned);
+        }
+
+        return result;
+    }
+
+    private void collectDescendantIds(Long deptId, Map<Long, List<Long>> childrenMap, Set<Long> out) {
+        if (deptId == null || !out.add(deptId)) {
+            return;
+        }
+        List<Long> children = childrenMap.getOrDefault(deptId, List.of());
+        for (Long childId : children) {
+            collectDescendantIds(childId, childrenMap, out);
+        }
     }
 }
