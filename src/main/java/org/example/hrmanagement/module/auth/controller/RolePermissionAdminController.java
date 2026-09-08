@@ -6,6 +6,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.example.hrmanagement.common.annotation.OperationLog;
 import org.example.hrmanagement.common.result.Result;
+import org.example.hrmanagement.module.auth.dto.PageRouteSaveDTO;
 import org.example.hrmanagement.module.auth.dto.RolePermissionSaveDTO;
 import org.example.hrmanagement.module.auth.service.RolePermissionAdminService;
 import org.example.hrmanagement.module.auth.vo.PermissionNodeVO;
@@ -54,6 +55,40 @@ public class RolePermissionAdminController {
             @PathVariable String roleCode,
             @Valid @RequestBody RolePermissionSaveDTO dto) {
         rolePermissionAdminService.saveRolePermissions(roleCode, dto);
+        return Result.success();
+    }
+
+    @Operation(summary = "页面路由列表（含停用）")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @GetMapping("/page-routes")
+    public Result<List<PermissionNodeVO>> pageRoutes() {
+        return Result.success(rolePermissionAdminService.listPageRoutes());
+    }
+
+    @Operation(summary = "新增页面路由")
+    @OperationLog(module = "字典管理", value = "新增页面路由")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PostMapping("/page-routes")
+    public Result<Void> createPageRoute(@Valid @RequestBody PageRouteSaveDTO dto) {
+        rolePermissionAdminService.createPageRoute(dto);
+        return Result.success();
+    }
+
+    @Operation(summary = "修改页面路由")
+    @OperationLog(module = "字典管理", value = "修改页面路由")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PutMapping("/page-routes/{id}")
+    public Result<Void> updatePageRoute(@PathVariable Long id, @Valid @RequestBody PageRouteSaveDTO dto) {
+        rolePermissionAdminService.updatePageRoute(id, dto);
+        return Result.success();
+    }
+
+    @Operation(summary = "删除页面路由")
+    @OperationLog(module = "字典管理", value = "删除页面路由")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @DeleteMapping("/page-routes/{id}")
+    public Result<Void> deletePageRoute(@PathVariable Long id) {
+        rolePermissionAdminService.deletePageRoute(id);
         return Result.success();
     }
 }

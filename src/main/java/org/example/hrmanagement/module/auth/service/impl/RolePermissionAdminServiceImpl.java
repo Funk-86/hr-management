@@ -3,6 +3,7 @@ package org.example.hrmanagement.module.auth.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.RequiredArgsConstructor;
 import org.example.hrmanagement.common.exception.BusinessException;
+import org.example.hrmanagement.module.auth.dto.PageRouteSaveDTO;
 import org.example.hrmanagement.module.auth.dto.RolePermissionSaveDTO;
 import org.example.hrmanagement.module.auth.entity.Permission;
 import org.example.hrmanagement.module.auth.entity.Role;
@@ -189,6 +190,180 @@ public class RolePermissionAdminServiceImpl implements RolePermissionAdminServic
         return role;
     }
 
+
+    @Override
+    public List<PermissionNodeVO> listPageRoutes() {
+        List<Permission> list = permissionMapper.selectList(
+                new LambdaQueryWrapper<Permission>()
+                        .eq(Permission::getPermType, 1)
+                        .orderByAsc(Permission::getSortOrder)
+                        .orderByAsc(Permission::getId));
+        return buildTree(list);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void createPageRoute(PageRouteSaveDTO dto) {
+        String path = normalizePath(dto.getPath());
+        Long parentId = dto.getParentId() == null ? 0L : dto.getParentId();
+        if (parentId > 0) {
+            Permission parent = permissionMapper.selectById(parentId);
+            if (parent == null || parent.getPermType() == null || parent.getPermType() != 1) {
+                throw new BusinessException("父节点不存在或不是页面菜单");
+            }
+        }
+        String permCode = buildPagePermCode(parentId, path);
+        assertPermCodeUnique(permCode, null);
+        assertPathUnique(path, null);
+
+        Permission entity = new Permission();
+        entity.setParentId(parentId);
+        entity.setPermName(dto.getPermName().trim());
+        entity.setPermCode(permCode);
+        entity.setPermType(1);
+        entity.setPath(path);
+        entity.setSortOrder(dto.getSortOrder() == null ? 0 : dto.getSortOrder());
+        entity.setStatus(dto.getStatus() == null ? 1 : dto.getStatus());
+        permissionMapper.insert(entity);
+
+        // 新建后默认赋予超级管理员，便于立刻在侧栏看到
+        Role superAdmin = roleMapper.selectOne(
+                new LambdaQueryWrapper<Role>().eq(Role::getRoleCode, "SUPER_ADMIN"));
+        if (superAdmin != null) {
+            Long exists = rolePermissionMapper.selectCount(
+                    new LambdaQueryWrapper<RolePermission>()
+                            .eq(RolePermission::getRoleId, superAdmin.getId())
+                            .eq(RolePermission::getPermissionId, entity.getId()));
+            if (exists == null || exists == 0) {
+                RolePermission rp = new RolePermission();
+                rp.setRoleId(superAdmin.getId());
+                rp.setPermissionId(entity.getId());
+                rolePermissionMapper.insert(rp);
+            }
+            // 若是叶子，确保父节点也勾给超管
+            if (parentId > 0) {
+                Long parentBound = rolePermissionMapper.selectCount(
+                        new LambdaQueryWrapper<RolePermission>()
+                                .eq(RolePermission::getRoleId, superAdmin.getId())
+                                .eq(RolePermission::getPermissionId, parentId));
+                if (parentBound == null || parentBound == 0) {
+                    RolePermission prp = new RolePermission();
+                    prp.setRoleId(superAdmin.getId());
+                    prp.setPermissionId(parentId);
+                    rolePermissionMapper.insert(prp);
+                }
+            }
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updatePageRoute(Long id, PageRouteSaveDTO dto) {
+        Permission existing = permissionMapper.selectById(id);
+        if (existing == null || existing.getPermType() == null || existing.getPermType() != 1) {
+            throw new BusinessException("页面路由不存在");
+        }
+        String path = normalizePath(dto.getPath());
+        Long parentId = dto.getParentId() == null ? 0L : dto.getParentId();
+        if (Objects.equals(parentId, id)) {
+            throw new BusinessException("父节点不能是自己");
+        }
+        if (parentId > 0) {
+            Permission parent = permissionMapper.selectById(parentId);
+            if (parent == null || parent.getPermType() == null || parent.getPermType() != 1) {
+                throw new BusinessException("父节点不存在或不是页面菜单");
+            }
+        }
+        String permCode = buildPagePermCode(parentId, path);
+        assertPermCodeUnique(permCode, id);
+        assertPathUnique(path, id);
+
+        existing.setParentId(parentId);
+        existing.setPermName(dto.getPermName().trim());
+        existing.setPermCode(permCode);
+        existing.setPath(path);
+        if (dto.getSortOrder() != null) {
+            existing.setSortOrder(dto.getSortOrder());
+        }
+        if (dto.getStatus() != null) {
+            existing.setStatus(dto.getStatus());
+        }
+        permissionMapper.updateById(existing);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deletePageRoute(Long id) {
+        Permission existing = permissionMapper.selectById(id);
+        if (existing == null || existing.getPermType() == null || existing.getPermType() != 1) {
+            throw new BusinessException("页面路由不存在");
+        }
+        Long childCount = permissionMapper.selectCount(
+                new LambdaQueryWrapper<Permission>()
+                        .eq(Permission::getParentId, id)
+                        .eq(Permission::getPermType, 1));
+        if (childCount != null && childCount > 0) {
+            throw new BusinessException("请先删除子路由后再删除该分组");
+        }
+        rolePermissionMapper.delete(
+                new LambdaQueryWrapper<RolePermission>().eq(RolePermission::getPermissionId, id));
+        permissionMapper.deleteById(id);
+    }
+
+    private String normalizePath(String raw) {
+        if (!StringUtils.hasText(raw)) {
+            throw new BusinessException("路由路径不能为空");
+        }
+        String path = raw.trim();
+        if (!path.startsWith("/")) {
+            path = "/" + path;
+        }
+        if (path.length() > 1 && path.endsWith("/")) {
+            path = path.substring(0, path.length() - 1);
+        }
+        if (!path.matches("^/[a-zA-Z0-9/_\\-]+$")) {
+            throw new BusinessException("路由路径仅支持字母数字、/、-、_");
+        }
+        return path;
+    }
+
+    private String buildPagePermCode(Long parentId, String path) {
+        if (parentId == null || parentId == 0L) {
+            String slug = path.startsWith("/") ? path.substring(1) : path;
+            slug = slug.replace('/', '.').replace('-', '_');
+            if (!StringUtils.hasText(slug)) {
+                throw new BusinessException("一级菜单路径无效");
+            }
+            return "menu." + slug;
+        }
+        return "page:" + path;
+    }
+
+    private void assertPermCodeUnique(String permCode, Long excludeId) {
+        LambdaQueryWrapper<Permission> q = new LambdaQueryWrapper<Permission>()
+                .eq(Permission::getPermCode, permCode);
+        if (excludeId != null) {
+            q.ne(Permission::getId, excludeId);
+        }
+        Long count = permissionMapper.selectCount(q);
+        if (count != null && count > 0) {
+            throw new BusinessException("权限编码已存在：" + permCode);
+        }
+    }
+
+    private void assertPathUnique(String path, Long excludeId) {
+        LambdaQueryWrapper<Permission> q = new LambdaQueryWrapper<Permission>()
+                .eq(Permission::getPermType, 1)
+                .eq(Permission::getPath, path);
+        if (excludeId != null) {
+            q.ne(Permission::getId, excludeId);
+        }
+        Long count = permissionMapper.selectCount(q);
+        if (count != null && count > 0) {
+            throw new BusinessException("路由路径已存在：" + path);
+        }
+    }
+
     private List<PermissionNodeVO> buildTree(List<Permission> list) {
         Map<Long, PermissionNodeVO> map = new HashMap<>();
         for (Permission p : list) {
@@ -200,6 +375,7 @@ public class RolePermissionAdminServiceImpl implements RolePermissionAdminServic
             node.setPermType(p.getPermType());
             node.setPath(p.getPath());
             node.setSortOrder(p.getSortOrder());
+            node.setStatus(p.getStatus());
             map.put(p.getId(), node);
         }
         List<PermissionNodeVO> roots = new ArrayList<>();

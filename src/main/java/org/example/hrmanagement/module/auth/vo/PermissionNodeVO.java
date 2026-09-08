@@ -14,5 +14,6 @@ public class PermissionNodeVO {
     private Integer permType;
     private String path;
     private Integer sortOrder;
+    private Integer status;
     private List<PermissionNodeVO> children = new ArrayList<>();
 }

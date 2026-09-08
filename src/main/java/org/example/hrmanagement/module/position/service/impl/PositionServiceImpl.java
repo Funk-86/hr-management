@@ -96,9 +96,13 @@ public class PositionServiceImpl implements PositionService {
         }
         Long count=positionMapper.selectCount(new LambdaQueryWrapper<Position>().eq(Position::getPositionCode,dto.getPositionCode()));
         if (count>0){
-            throw new BusinessException("岗位编码以存在");
+            throw new BusinessException("岗位编码已存在");
         }
-        positionMapper.insert(toEntity(dto));
+        try {
+            positionMapper.insert(toEntity(dto));
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw new BusinessException("岗位编码已存在");
+        }
     }
 
     @Override
