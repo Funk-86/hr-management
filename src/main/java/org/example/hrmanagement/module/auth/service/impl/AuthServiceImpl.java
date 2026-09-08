@@ -47,11 +47,12 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     public LoginVO login(LoginDTO dto) {
-        User user=userMapper.selectOne(new LambdaQueryWrapper<User>().eq(User::getUsername,dto.getUsername()));
-        if(user==null||!passwordEncoder.matches(dto.getPassword(),user.getPassword())){
-            throw new BusinessException("用户名或密码错误");
+        User user = resolveLoginUser(dto);
+        if (user == null || !passwordEncoder.matches(dto.getPassword(), user.getPassword())) {
+            throw new BusinessException(
+                    StringUtils.hasText(dto.getEmail()) ? "邮箱或密码错误" : "用户名或密码错误");
         }
-        if(user.getStatus()==0){
+        if (user.getStatus() == 0) {
             throw new BusinessException("该账户已被禁用");
         }
         String roleCode = dto.getRoleCode().trim();
@@ -59,11 +60,37 @@ public class AuthServiceImpl implements AuthService {
             throw new BusinessException("该账号不具备所选角色，无法登录");
         }
         userSettingService.assertMfaIfRequired(user.getId(), dto.getMfaCode());
-        userMapper.update(null,new LambdaUpdateWrapper<User>()
-                .eq(User::getId,user.getId())
+        userMapper.update(null, new LambdaUpdateWrapper<User>()
+                .eq(User::getId, user.getId())
                 .set(User::getLastLogin, LocalDateTime.now()));
 
         return toVO(user, roleCode);
+    }
+
+    private User resolveLoginUser(LoginDTO dto) {
+        if (StringUtils.hasText(dto.getEmail())) {
+            String email = dto.getEmail().trim();
+            Employee employee = employeeMapper.selectOne(
+                    new LambdaQueryWrapper<Employee>()
+                            .apply("LOWER(email) = {0}", email.toLowerCase())
+                            .last("LIMIT 1"));
+            if (employee == null || !StringUtils.hasText(employee.getEmail())) {
+                throw new BusinessException("该邮箱未绑定系统账号");
+            }
+            User user = userMapper.selectOne(
+                    new LambdaQueryWrapper<User>()
+                            .eq(User::getEmployeeId, employee.getId())
+                            .last("LIMIT 1"));
+            if (user == null) {
+                throw new BusinessException("该邮箱未绑定系统账号");
+            }
+            return user;
+        }
+        if (!StringUtils.hasText(dto.getUsername())) {
+            throw new BusinessException("请输入用户名或邮箱");
+        }
+        return userMapper.selectOne(
+                new LambdaQueryWrapper<User>().eq(User::getUsername, dto.getUsername().trim()));
     }
 
     @Override
@@ -198,6 +225,9 @@ public class AuthServiceImpl implements AuthService {
     public void regisLogin(RegisLoginDTO dto) {
         if (!Objects.equals(dto.getNewPassword(), dto.getConfirmPassword())) {
             throw new BusinessException("两次密码不一致");
+        }
+        if (dto.getNewPassword() == null || dto.getNewPassword().length() < 6) {
+            throw new BusinessException("密码长度不能少于 6 位");
         }
         Long userId = SecurityUtil.getUserId();
         User user = userMapper.selectById(userId);

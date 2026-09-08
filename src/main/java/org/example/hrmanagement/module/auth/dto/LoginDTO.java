@@ -5,8 +5,11 @@ import lombok.Data;
 
 @Data
 public class LoginDTO {
-    @NotBlank(message = "用户名不能为空")
+    /** 用户名登录时必填；邮箱登录时可空 */
     private String username;
+
+    /** 邮箱登录时必填；用户名登录时可空 */
+    private String email;
 
     @NotBlank(message = "密码不能为空")
     private String password;

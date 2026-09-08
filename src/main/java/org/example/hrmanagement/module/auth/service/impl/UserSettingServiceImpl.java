@@ -54,7 +54,7 @@ public class UserSettingServiceImpl implements UserSettingService {
         vo.setNotifyTodo(on(setting.getNotifyTodo()));
 
         vo.setPasswordSet(true);
-        vo.setPasswordStrength("已设置（建议定期修改）");
+        vo.setPasswordStrength("已设置（至少 6 位，建议定期修改）");
 
         vo.setHasPhone(StringUtils.hasText(phone));
         vo.setMaskedPhone(maskPhone(phone));
