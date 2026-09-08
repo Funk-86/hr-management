@@ -318,11 +318,12 @@ public class TaskHallServiceImpl implements TaskHallService {
             return;
         }
         policy = policy.trim().toUpperCase();
+        // Only people still unfinished at close time (not previously abandoned)
         List<TaskAssignee> unfinished = taskAssigneeMapper.selectList(
                 new LambdaQueryWrapper<TaskAssignee>()
                         .eq(TaskAssignee::getTaskId, task.getId())
                         .eq(TaskAssignee::getSource, TaskHallConstants.SOURCE_CLAIM)
-                        .in(TaskAssignee::getStatus, List.of(0, 1, 4)));
+                        .in(TaskAssignee::getStatus, List.of(0, 1)));
 
         if (TaskHallConstants.POLICY_ZERO_BONUS.equals(policy)) {
             for (TaskAssignee a : unfinished) {
@@ -336,13 +337,6 @@ public class TaskHallServiceImpl implements TaskHallService {
             }
             String month = YearMonth.now().format(MONTH_FMT);
             for (TaskAssignee a : unfinished) {
-                if (a.getStatus() != null && a.getStatus() == 2) {
-                    continue;
-                }
-                // 仅未完成（含关闭前被标 4 的进行中）
-                if (a.getStatus() != null && a.getStatus() == 2) {
-                    continue;
-                }
                 Long exists = taskHallDeductMapper.selectCount(
                         new LambdaQueryWrapper<TaskHallDeduct>()
                                 .eq(TaskHallDeduct::getTaskId, task.getId())
@@ -361,17 +355,18 @@ public class TaskHallServiceImpl implements TaskHallService {
                 try {
                     taskHallDeductMapper.insert(row);
                 } catch (DuplicateKeyException ignored) {
-                    // 幂等
+                    // idempotent
                 }
             }
         }
-        // MARK_ONLY: 无额外动作
+        // MARK_ONLY: no extra action
     }
 
     private void closeHallTask(Task task, Long operatorId, String reason) {
         if (task.getStatus() != null && task.getStatus() == 3) {
             throw new BusinessException("任务已关闭");
         }
+        applyClosePolicy(task, operatorId, reason);
         List<TaskAssignee> assignees = listActiveClaimers(task.getId());
         for (TaskAssignee a : assignees) {
             if (a.getStatus() != null && (a.getStatus() == 0 || a.getStatus() == 1)) {
@@ -379,11 +374,10 @@ public class TaskHallServiceImpl implements TaskHallService {
                 taskAssigneeMapper.updateById(a);
             }
         }
-        applyClosePolicy(task, operatorId, reason);
         task.setStatus(3);
         task.setVersion(task.getVersion() == null ? 1 : task.getVersion() + 1);
         taskMapper.updateById(task);
-        saveLog(task.getId(), operatorId, "CLOSE", "强制关闭大厅任务：" + reason);
+        saveLog(task.getId(), operatorId, "CLOSE", "未完成关闭大厅任务：" + reason);
     }
 
     private void refreshClaimCountAndMaybeReopen(Task task) {

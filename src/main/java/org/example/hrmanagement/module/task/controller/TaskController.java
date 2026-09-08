@@ -144,6 +144,23 @@ public class TaskController {
         return Result.success(Map.of("sent", sent));
     }
 
+    @Operation(summary = "手动触发长期逾期未完成自动关闭（演示/补跑）")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PostMapping("/overdue-auto-close/run")
+    public Result<Map<String, Integer>> runOverdueAutoClose() {
+        int closed = taskService.autoCloseLongOverdue();
+        return Result.success(Map.of("closed", closed));
+    }
+
+    @Operation(summary = "关闭任务（未完成关闭）")
+    @OperationLog(module = "任务管理", value = "未完成关闭任务")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PostMapping("/{id}/close")
+    public Result<Void> close(@PathVariable Long id) {
+        taskService.close(id);
+        return Result.success();
+    }
+
     @Operation(summary = "任务详情")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping("/{id}")
@@ -176,15 +193,6 @@ public class TaskController {
             @PathVariable Long id,
             @Valid @RequestBody TaskRejectDTO dto) {
         taskService.reject(id, dto);
-        return Result.success();
-    }
-
-    @Operation(summary = "关闭任务")
-    @OperationLog(module = "任务管理", value = "关闭任务")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
-    @PostMapping("/{id}/close")
-    public Result<Void> close(@PathVariable Long id) {
-        taskService.close(id);
         return Result.success();
     }
 

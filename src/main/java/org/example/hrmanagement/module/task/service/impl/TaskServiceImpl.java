@@ -509,16 +509,15 @@ public class TaskServiceImpl implements TaskService {
     }
 
     /**
-     * 关闭任务：创建人或 HR/超管；未完成执行人标记为已关闭。
+     * 未完成关闭：创建人 / 本部门经理 / HR；先应用大厅策略，再标记未完成执行人。
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void close(Long taskId) {
         Task task = requireTask(taskId);
         Long myId = SecurityUtil.requireEmployeeId();
-        boolean canClose = SecurityUtil.isHrStaff() || Objects.equals(task.getCreatorId(), myId);
-        if (!canClose) {
-            throw new BusinessException("仅创建人或人事管理员可关闭任务");
+        if (!canCloseTask(task, myId)) {
+            throw new BusinessException("仅创建人、本部门经理或人事管理员可关闭任务");
         }
         if (task.getStatus() != null && task.getStatus() == 3) {
             throw new BusinessException("任务已关闭");
@@ -527,8 +526,10 @@ public class TaskServiceImpl implements TaskService {
             throw new BusinessException("任务已完成，无需关闭");
         }
 
-        task.setStatus(3);
-        taskMapper.updateById(task);
+        TaskHallService hallService = taskHallServiceProvider.getIfAvailable();
+        if (hallService != null) {
+            hallService.applyClosePolicy(task, myId, "未完成关闭");
+        }
 
         List<TaskAssignee> assignees = taskAssigneeMapper.selectList(
                 new LambdaQueryWrapper<TaskAssignee>().eq(TaskAssignee::getTaskId, taskId));
@@ -538,15 +539,90 @@ public class TaskServiceImpl implements TaskService {
                 taskAssigneeMapper.updateById(a);
             }
         }
-        TaskHallService hallService = taskHallServiceProvider.getIfAvailable();
-        if (hallService != null) {
-            hallService.applyClosePolicy(task, myId, "关闭任务");
-        }
-        saveLog(taskId, myId, "CLOSE", "关闭任务");
+
+        task.setStatus(3);
+        taskMapper.updateById(task);
+
+        saveLog(taskId, myId, "CLOSE", "未完成关闭");
         if (task.getParentId() != null && task.getParentId() > 0) {
             refreshParentFromChildren(task.getParentId());
         }
         notifyProjectProgress(task.getProjectId());
+    }
+
+    private boolean canCloseTask(Task task, Long myEmployeeId) {
+        if (SecurityUtil.isHrStaff() || Objects.equals(task.getCreatorId(), myEmployeeId)) {
+            return true;
+        }
+        if (SecurityUtil.hasRole("DEPT_MANAGER") && task.getDeptId() != null) {
+            try {
+                return Objects.equals(task.getDeptId(), SecurityUtil.requireDeptId());
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int autoCloseLongOverdue() {
+        final int overdueDays = 14;
+        LocalDateTime threshold = LocalDateTime.now().minusDays(overdueDays);
+        List<Task> tasks = taskMapper.selectList(
+                new LambdaQueryWrapper<Task>()
+                        .in(Task::getStatus, List.of(0, 1))
+                        .isNotNull(Task::getDueTime)
+                        .lt(Task::getDueTime, threshold)
+                        .orderByAsc(Task::getDueTime)
+                        .last("LIMIT 100"));
+        if (tasks.isEmpty()) {
+            return 0;
+        }
+        int closed = 0;
+        String reason = "逾期超过" + overdueDays + "天，系统自动按未完成关闭";
+        for (Task task : tasks) {
+            Set<Long> notifyEmpIds = new HashSet<>();
+            if (task.getCreatorId() != null) {
+                notifyEmpIds.add(task.getCreatorId());
+            }
+            List<TaskAssignee> assignees = taskAssigneeMapper.selectList(
+                    new LambdaQueryWrapper<TaskAssignee>().eq(TaskAssignee::getTaskId, task.getId()));
+            for (TaskAssignee a : assignees) {
+                if (a.getStatus() != null && (a.getStatus() == 0 || a.getStatus() == 1)
+                        && a.getEmployeeId() != null) {
+                    notifyEmpIds.add(a.getEmployeeId());
+                }
+            }
+            TaskHallService hallService = taskHallServiceProvider.getIfAvailable();
+            if (hallService != null) {
+                hallService.applyClosePolicy(task, task.getCreatorId(), reason);
+            }
+            for (TaskAssignee a : assignees) {
+                if (a.getStatus() != null && (a.getStatus() == 0 || a.getStatus() == 1)) {
+                    a.setStatus(4);
+                    taskAssigneeMapper.updateById(a);
+                }
+            }
+            task.setStatus(3);
+            taskMapper.updateById(task);
+            saveLog(task.getId(), task.getCreatorId(), "CLOSE", reason);
+            if (!notifyEmpIds.isEmpty()) {
+                notificationService.sendToEmployees(
+                        notifyEmpIds,
+                        "任务已自动关闭：" + task.getTitle(),
+                        "任务「" + task.getTitle() + "」因长期逾期未完成，已由系统按未完成关闭。如需继续请重新发布或指派。",
+                        NotificationBizType.TASK_OVERDUE,
+                        task.getId(),
+                        NotificationBizType.DEFAULT_TASK_LINK + "?taskId=" + task.getId());
+            }
+            if (task.getParentId() != null && task.getParentId() > 0) {
+                refreshParentFromChildren(task.getParentId());
+            }
+            notifyProjectProgress(task.getProjectId());
+            closed++;
+        }
+        return closed;
     }
 
     /**

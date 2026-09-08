@@ -61,6 +61,13 @@ public interface TaskService {
     void close(Long taskId);
 
     /**
+     * 逾期超过指定天数仍未完成的任务，系统自动按「未完成」关闭并应用大厅逾期策略。
+     *
+     * @return 关闭条数
+     */
+    int autoCloseLongOverdue();
+
+    /**
      * 催办：创建人或上级角色写 URGE 日志（通知后续对接）。
      */
     void urge(Long taskId);
