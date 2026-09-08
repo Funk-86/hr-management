@@ -18,7 +18,9 @@ public class LogSanitizer {
     private static final Set<String> NO_ARGS_URI_SUFFIXES = Set.of(
             "/auth/login",
             "/auth/verify-password",
-            "/auth/regis-login"
+            "/auth/regis-login",
+            "/auth/forgot-password/send-code",
+            "/auth/forgot-password/reset"
     );
 
     private final Environment environment;
