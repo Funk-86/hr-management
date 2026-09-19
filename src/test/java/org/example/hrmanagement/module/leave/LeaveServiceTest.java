@@ -2,12 +2,16 @@ package org.example.hrmanagement.module.leave;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.example.hrmanagement.common.exception.BusinessException;
+import org.example.hrmanagement.common.security.EmployeeDataScope;
+import org.example.hrmanagement.module.attendance.mapper.AttendanceMapper;
 import org.example.hrmanagement.module.employee.mapper.EmployeeMapper;
 import org.example.hrmanagement.module.leave.entity.LeaveRequest;
 import org.example.hrmanagement.module.leave.entity.LeaveType;
+import org.example.hrmanagement.module.leave.mapper.LeaveBalanceMapper;
 import org.example.hrmanagement.module.leave.mapper.LeaveRequestMapper;
 import org.example.hrmanagement.module.leave.mapper.LeaveTypeMapper;
 import org.example.hrmanagement.module.leave.service.impl.LeaveServiceImpl;
+import org.example.hrmanagement.module.workflow.service.WorkflowService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -27,6 +31,14 @@ class LeaveServiceTest {
     private LeaveTypeMapper leaveTypeMapper;
     @Mock
     private EmployeeMapper employeeMapper;
+    @Mock
+    private LeaveBalanceMapper leaveBalanceMapper;
+    @Mock
+    private AttendanceMapper attendanceMapper;
+    @Mock
+    private EmployeeDataScope employeeDataScope;
+    @Mock
+    private WorkflowService workflowService;
 
     @InjectMocks
     private LeaveServiceImpl leaveService;

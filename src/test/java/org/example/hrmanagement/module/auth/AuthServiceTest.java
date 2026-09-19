@@ -15,6 +15,7 @@ import org.example.hrmanagement.module.auth.service.UserSettingService;
 import org.example.hrmanagement.module.auth.service.impl.AuthServiceImpl;
 import org.example.hrmanagement.module.auth.vo.LoginVO;
 import org.example.hrmanagement.module.employee.mapper.EmployeeMapper;
+import org.example.hrmanagement.module.notification.service.NotificationService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,6 +48,8 @@ class AuthServiceTest {
     private AvatarService avatarService;
     @Mock
     private UserSettingService userSettingService;
+    @Mock
+    private NotificationService notificationService;
 
     @InjectMocks
     private AuthServiceImpl authService;

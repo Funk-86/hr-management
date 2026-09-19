@@ -4,6 +4,7 @@ import org.example.hrmanagement.common.exception.BusinessException;
 import org.example.hrmanagement.common.util.SecurityUtil;
 import org.example.hrmanagement.module.employee.entity.Employee;
 import org.example.hrmanagement.module.employee.mapper.EmployeeMapper;
+import org.example.hrmanagement.module.department.mapper.DepartmentMapper;
 import org.example.hrmanagement.module.notification.service.NotificationService;
 import org.example.hrmanagement.module.task.entity.Task;
 import org.example.hrmanagement.module.task.entity.TaskAssignee;
@@ -39,6 +40,8 @@ class TaskHallServiceTest {
     private TaskLogMapper taskLogMapper;
     @Mock
     private EmployeeMapper employeeMapper;
+    @Mock
+    private DepartmentMapper departmentMapper;
     @Mock
     private NotificationService notificationService;
 
