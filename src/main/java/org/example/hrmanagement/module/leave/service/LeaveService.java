@@ -12,7 +12,7 @@ import org.example.hrmanagement.module.leave.vo.LeaveTypeVO;
 
 import java.util.List;
 
-public interface LeaveService {
+public interface LeaveService extends LeaveWorkflowSupport {
     List<LeaveTypeVO> getLeaveType();
     void insertLeaveType(LeaveTypeCreateDTO dto);
     void updateLeaveType(Long id, LeaveTypeUpdateDTO dto);

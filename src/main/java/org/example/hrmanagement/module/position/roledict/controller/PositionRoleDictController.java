@@ -23,7 +23,7 @@ public class PositionRoleDictController {
     private final PositionRoleDictService positionRoleDictService;
 
     @Operation(summary = "岗位角色字典列表")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER')")
     @GetMapping
     public Result<List<PositionRoleDictVO>> list() {
         return Result.success(positionRoleDictService.list());

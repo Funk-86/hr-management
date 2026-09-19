@@ -11,6 +11,8 @@ public class EmployeeUpdateDTO {
     private String name;
     private Long deptId;
     private Long positionId;
+    /** 直属上级员工ID（优先于部门负责人） */
+    private Long managerEmployeeId;
     private Integer gender;
     private Integer employmentType;
     private Integer status;
@@ -24,6 +26,9 @@ public class EmployeeUpdateDTO {
     /** 备注 */
     @Size(max = 500, message = "备注长度不能超过500")
     private String remark;
+
+    /** 认可工龄调整年数（仅薪酬/HR可改；不传则不修改） */
+    private Integer seniorityAdjustYears;
 
     /**
      * 重置登录密码（可选）。仅超级管理员可传；不传则不修改密码。

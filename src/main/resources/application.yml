@@ -84,3 +84,17 @@ ai:
   model: ${AI_MODEL:qwen2.5:3b}
   timeout-seconds: ${AI_TIMEOUT_SECONDS:120}
 
+
+deepseek:
+  api-key: ${DEEPSEEK_KEY:}
+  base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
+  model: ${DEEPSEEK_MODEL:deepseek-flash}
+  connect-timeout-seconds: 10
+  read-timeout-seconds: 120
+livekit:
+  url: ${LIVEKIT_URL:}
+  api-key: ${LIVEKIT_API_KEY:}
+  api-secret: ${LIVEKIT_API_SECRET:}
+  recording-dir: ${LIVEKIT_RECORDING_DIR:./data/interview-recordings}
+recruit:
+  resume-dir: ${RECRUIT_RESUME_DIR:./data/recruit-resumes}

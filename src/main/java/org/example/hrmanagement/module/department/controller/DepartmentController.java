@@ -24,14 +24,14 @@ public class DepartmentController {
 
     @Operation(summary = "部门树形列表")
     // 入转调离/文档等员工自助页需要读部门树；写操作仍限制 HR
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping
     public Result<List<DepartmentTreeVO>> list(){
         return Result.success(departmentService.listTree());
     }
 
     @Operation(summary = "查询单个部门")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping ("/{id}")
     public Result<DepartmentTreeVO> getById(@PathVariable Long id){
         return Result.success(departmentService.getById(id));
@@ -39,7 +39,7 @@ public class DepartmentController {
 
     @Operation(summary = "新增部门")
     @OperationLog(module = "部门管理", value = "新增部门")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER')")
     @PostMapping
     public Result<Void> create(@Valid @RequestBody DepartmentCreateDTO dto){
         departmentService.createDepartment(dto);
@@ -48,7 +48,7 @@ public class DepartmentController {
 
     @Operation(summary = "修改部门")
     @OperationLog(module = "部门管理", value = "修改部门")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER')")
     @PutMapping("/{id}")
     public Result<Void> update(@PathVariable Long id,@Valid @RequestBody DepartmentUpdateDTO dto){
         departmentService.updateDepartment(id, dto);
@@ -57,7 +57,7 @@ public class DepartmentController {
 
     @Operation(summary = "删除部门")
     @OperationLog(module = "部门管理", value = "删除部门")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER')")
     @DeleteMapping("/{id}")
     public Result<Void> delete(@PathVariable Long id){
         departmentService.deleteDepartment(id);

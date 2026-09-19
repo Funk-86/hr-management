@@ -11,7 +11,7 @@ import org.example.hrmanagement.common.entity.BaseEntity;
 public class PositionRoleDict extends BaseEntity {
 
     private Long positionId;
-    /** HR_ADMIN / DEPT_MANAGER / EMPLOYEE */
+    /** HR_ADMIN / HR_SSC / HR_COMP / HR_ER / DEPT_MANAGER / EMPLOYEE */
     private String roleCode;
     /** 1-启用 0-停用 */
     private Integer status;

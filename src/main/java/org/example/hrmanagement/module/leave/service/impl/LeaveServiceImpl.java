@@ -27,7 +27,10 @@ import org.example.hrmanagement.module.leave.service.LeaveService;
 import org.example.hrmanagement.module.leave.vo.LeaveBalanceVO;
 import org.example.hrmanagement.module.leave.vo.LeaveRequestVO;
 import org.example.hrmanagement.module.leave.vo.LeaveTypeVO;
+import org.example.hrmanagement.module.workflow.constant.WfBizType;
+import org.example.hrmanagement.module.workflow.service.WorkflowService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,6 +61,9 @@ public class LeaveServiceImpl implements LeaveService {
     private AttendanceMapper attendanceMapper;
     @Autowired
     private EmployeeDataScope employeeDataScope;
+    @Autowired
+    @Lazy
+    private WorkflowService workflowService;
 
     @Override
     public List<LeaveTypeVO> getLeaveType() {
@@ -170,7 +176,9 @@ public class LeaveServiceImpl implements LeaveService {
         if (conflictCount > 0) {
             throw new BusinessException("该时间段已有请假申请，请调整时间");
         }
-        leaveRequestMapper.insert(toLeaveRequest(dto, employeeId));
+        LeaveRequest created = toLeaveRequest(dto, employeeId);
+        leaveRequestMapper.insert(created);
+        workflowService.startTwoLevel(WfBizType.LEAVE, created.getId(), employeeId, "HR_SSC");
     }
 
     @Override
@@ -196,32 +204,13 @@ public class LeaveServiceImpl implements LeaveService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void approveLeave(Long id, String approveRemark) {
-        LeaveRequest leaveRequest = loadPendingRequest(id);
-        LoginUser user = (LoginUser) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
-
-        leaveRequest.setApproverId(user.getUserId());
-        leaveRequest.setStatus(1);
-        leaveRequest.setApproveTime(LocalDateTime.now());
-        leaveRequest.setApproveRemark(approveRemark);
-        leaveRequestMapper.updateById(leaveRequest);
-
-        movePendingToUsed(leaveRequest);
-        upsertLeaveAttendance(leaveRequest);
+        workflowService.approveCurrent(WfBizType.LEAVE, id, true, approveRemark);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void rejectLeave(Long id, String approveRemark) {
-        LeaveRequest leaveRequest = loadPendingRequest(id);
-        LoginUser user = (LoginUser) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
-
-        leaveRequest.setApproverId(user.getUserId());
-        leaveRequest.setStatus(2);
-        leaveRequest.setApproveTime(LocalDateTime.now());
-        leaveRequest.setApproveRemark(approveRemark);
-        leaveRequestMapper.updateById(leaveRequest);
-
-        releasePending(leaveRequest);
+        workflowService.approveCurrent(WfBizType.LEAVE, id, false, approveRemark);
     }
 
     @Override
@@ -233,6 +222,46 @@ public class LeaveServiceImpl implements LeaveService {
         if (approveRemark != null) {
             leaveRequest.setApproveRemark(approveRemark);
         }
+        leaveRequestMapper.updateById(leaveRequest);
+        releasePending(leaveRequest);
+        workflowService.cancelFlow(WfBizType.LEAVE, id);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void onWorkflowApproved(Long bizId, String remark) {
+        LeaveRequest leaveRequest = leaveRequestMapper.selectById(bizId);
+        if (leaveRequest == null) {
+            throw new BusinessException("请假不存在");
+        }
+        if (leaveRequest.getStatus() == null || leaveRequest.getStatus() != 0) {
+            return;
+        }
+        LoginUser user = SecurityUtil.getLoginUser();
+        leaveRequest.setApproverId(user != null ? user.getUserId() : null);
+        leaveRequest.setStatus(1);
+        leaveRequest.setApproveTime(LocalDateTime.now());
+        leaveRequest.setApproveRemark(remark);
+        leaveRequestMapper.updateById(leaveRequest);
+        movePendingToUsed(leaveRequest);
+        upsertLeaveAttendance(leaveRequest);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void onWorkflowRejected(Long bizId, String remark) {
+        LeaveRequest leaveRequest = leaveRequestMapper.selectById(bizId);
+        if (leaveRequest == null) {
+            throw new BusinessException("请假不存在");
+        }
+        if (leaveRequest.getStatus() == null || leaveRequest.getStatus() != 0) {
+            return;
+        }
+        LoginUser user = SecurityUtil.getLoginUser();
+        leaveRequest.setApproverId(user != null ? user.getUserId() : null);
+        leaveRequest.setStatus(2);
+        leaveRequest.setApproveTime(LocalDateTime.now());
+        leaveRequest.setApproveRemark(remark);
         leaveRequestMapper.updateById(leaveRequest);
         releasePending(leaveRequest);
     }

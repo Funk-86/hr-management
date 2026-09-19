@@ -89,21 +89,47 @@ public final class SecurityUtil {
         return deptId;
     }
 
-    /** HR 管理员或超级管理员 */
+    /** 任一 HR 职能（含兼容 HR_ADMIN）或超管 */
     public static boolean isHrStaff() {
-        return hasAnyRole("SUPER_ADMIN", "HR_ADMIN");
+        return hasAnyRole("SUPER_ADMIN", "HR_ADMIN", "HR_SSC", "HR_COMP", "HR_ER");
     }
 
-    /** 部门经理及以上 */
+    /** HR 共享服务（组织/花名册/假勤/合同） */
+    public static boolean isHrSsc() {
+        return hasAnyRole("SUPER_ADMIN", "HR_ADMIN", "HR_SSC");
+    }
+
+    /** 薪酬专员 */
+    public static boolean isHrComp() {
+        return hasAnyRole("SUPER_ADMIN", "HR_ADMIN", "HR_COMP");
+    }
+
+    /** 员工关系 */
+    public static boolean isHrEr() {
+        return hasAnyRole("SUPER_ADMIN", "HR_ADMIN", "HR_ER");
+    }
+
+    /** 部门经理及以上（含全部 HR 职能） */
     public static boolean isManagerUp() {
-        return hasAnyRole("SUPER_ADMIN", "HR_ADMIN", "DEPT_MANAGER");
+        return hasAnyRole(
+                "SUPER_ADMIN", "HR_ADMIN", "HR_SSC", "HR_COMP", "HR_ER", "DEPT_MANAGER");
     }
 
     public static boolean isEmployeeManager() {
-        return hasAnyRole("HR_ADMIN", "DEPT_MANAGER","HR_MANAGER");
+        return hasAnyRole(
+                "HR_ADMIN", "HR_SSC", "HR_COMP", "HR_ER", "DEPT_MANAGER", "HR_MANAGER");
     }
 
     public static boolean isSuperAdmin() {
-        return hasAnyRole( "SUPER_ADMIN");
+        return hasAnyRole("SUPER_ADMIN");
     }
+
+    public static boolean isRecruitManager() {
+        return hasAnyRole("SUPER_ADMIN", "HR_ADMIN", "HR_SSC", "HR_ER", "INTERVIEWER");
+    }
+
+    public static boolean isCandidate() {
+        return hasRole("CANDIDATE");
+    }
+
 }

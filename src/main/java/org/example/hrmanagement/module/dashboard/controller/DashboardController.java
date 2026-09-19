@@ -33,7 +33,7 @@ public class DashboardController {
     }
 
     @Operation(summary = "HR 统计看板")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER')")
     @GetMapping("/hr-stats")
     public Result<HrStatsVO> hrStats(@RequestParam(required = false) String yearMonth) {
         return Result.success(dashboardService.getHrStats(yearMonth));

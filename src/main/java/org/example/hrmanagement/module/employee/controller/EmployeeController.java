@@ -34,7 +34,7 @@ public class EmployeeController {
     private ProbationReminderService probationReminderService;
 
     @Operation(summary = "员工列表（分页）")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping
     public Result<PageResult<EmployeeVO>> getAllEmployees(
             @Valid PageQuery page,
@@ -47,7 +47,7 @@ public class EmployeeController {
 
     @Operation(summary = "导出员工 Excel")
     @OperationLog(module = "员工管理", value = "导出员工")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER')")
     @GetMapping("/export")
     public void exportEmployees(
             HttpServletResponse response,
@@ -61,7 +61,7 @@ public class EmployeeController {
     }
 
     @Operation(summary = "下载员工导入模板")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC')")
     @GetMapping("/import-template")
     public void downloadImportTemplate(HttpServletResponse response) {
         employeeService.writeImportTemplate(response);
@@ -69,7 +69,7 @@ public class EmployeeController {
 
     @Operation(summary = "导入员工 Excel")
     @OperationLog(module = "员工管理", value = "导入员工")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC')")
     @PostMapping("/import")
     public Result<EmployeeImportResultVO> importEmployees(@RequestParam("file") MultipartFile file) {
         return Result.success(employeeService.importEmployees(file));
@@ -77,7 +77,7 @@ public class EmployeeController {
 
     @Operation(summary = "立即执行试用期到期提醒（演示/补跑）")
     @OperationLog(module = "员工管理", value = "试用期提醒")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC')")
     @PostMapping("/probation-remind/run")
     public Result<Map<String, Integer>> runProbationRemind() {
         int sent = probationReminderService.runReminder();
@@ -85,7 +85,7 @@ public class EmployeeController {
     }
 
     @Operation(summary = "查询员工详情")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping("/{id}")
     public Result<EmployeeVO> getEmployee(@PathVariable Long id) {
         EmployeeVO employeeVO=employeeService.findById(id);
@@ -113,7 +113,7 @@ public class EmployeeController {
 
     @Operation(summary = "新增员工")
     @OperationLog(module = "员工管理", value = "新增员工")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER')")
     @PostMapping
     public Result<Void> createEmployee(@Valid @RequestBody EmployeeCreateDTO dto) {
         employeeService.insert(dto);
@@ -122,7 +122,7 @@ public class EmployeeController {
 
     @Operation(summary = "修改员工")
     @OperationLog(module = "员工管理", value = "修改员工")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER')")
     @PutMapping("/{id}")
     public Result<Void> updateEmployee(@PathVariable Long id, @Valid @RequestBody EmployeeUpdateDTO dto) {
         employeeService.update(id, dto);
@@ -131,7 +131,7 @@ public class EmployeeController {
 
     @Operation(summary = "删除员工")
     @OperationLog(module = "员工管理", value = "删除员工")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER')")
     @DeleteMapping("/{id}")
     public Result<Void> deleteEmployee(@PathVariable Long id) {
         employeeService.delete(id);

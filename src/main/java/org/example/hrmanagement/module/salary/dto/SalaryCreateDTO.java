@@ -14,6 +14,10 @@ public class SalaryCreateDTO {
     private String salaryMonth;
     @NotNull(message = "基础工资不为空")
     private BigDecimal baseSalary;
+    /** 工龄津贴（可选，默认 0） */
+    private BigDecimal seniorityPay;
+    /** 有效工龄快照 */
+    private Integer seniorityYears;
     /** 任务评分奖金汇总（可选，默认 0） */
     private BigDecimal taskBonus;
     private BigDecimal bonus;

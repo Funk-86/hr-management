@@ -18,6 +18,8 @@ public class OvertimeCreateDTO {
     private LocalTime endTime;
     @NotNull
     private BigDecimal hours;
+    /** PAY / LEAVE */
+    private String compensateType;
     @NotBlank
     private String reason;
 }

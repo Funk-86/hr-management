@@ -25,6 +25,22 @@ services:
       retries: 30
       start_period: 30s
 
+  livekit:
+    image: livekit/livekit-server:latest
+    container_name: hr-livekit
+    restart: unless-stopped
+    # --dev 固定密钥 devkey/secret；node-ip 必须是公网 IP，供 WebRTC 打洞
+    command: >
+      --dev
+      --bind 0.0.0.0
+      --node-ip ${LIVEKIT_NODE_IP:-39.105.67.125}
+    # 7880 信令走 nginx WSS，不直接暴露明文 ws
+    expose:
+      - "7880"
+    ports:
+      - "7881:7881"
+      - "7882:7882/udp"
+
   backend:
     build:
       context: ..
@@ -51,8 +67,19 @@ services:
       ALIYUN_OSS_BUCKET: ${ALIYUN_OSS_BUCKET:-funk1}
       ALIYUN_OSS_PUBLIC_DOMAIN: ${ALIYUN_OSS_PUBLIC_DOMAIN:-funk1.oss-cn-beijing.aliyuncs.com}
       SPRING_FLYWAY_BASELINE_ON_MIGRATE: "true"
-      # 现网库多为早期 schema.sql 初始化且无 flyway 历史；baseline=16 表示 V1~V16 视为已应用，启动后自动跑 V17+
       SPRING_FLYWAY_BASELINE_VERSION: "16"
+      DEEPSEEK_KEY: ${DEEPSEEK_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
+      # 必须是浏览器可达的 wss://（经 nginx 终止 TLS）
+      LIVEKIT_URL: ${LIVEKIT_URL:-wss://39.105.67.125:7880}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret}
+      LIVEKIT_RECORDING_DIR: ${LIVEKIT_RECORDING_DIR:-/app/data/interview-recordings}
+      RECRUIT_RESUME_DIR: ${RECRUIT_RESUME_DIR:-/app/data/recruit-resumes}
+    volumes:
+      - ./data/interview-recordings:/app/data/interview-recordings
+      - ./data/recruit-resumes:/app/data/recruit-resumes
     expose:
       - "8080"
 
@@ -62,9 +89,11 @@ services:
     restart: unless-stopped
     depends_on:
       - backend
+      - livekit
     ports:
       - "80:80"
       - "443:443"
+      - "7880:7880"
     volumes:
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       - ./nginx/certs:/etc/nginx/certs:ro

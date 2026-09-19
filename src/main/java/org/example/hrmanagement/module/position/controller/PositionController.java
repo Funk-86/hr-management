@@ -21,34 +21,34 @@ public class PositionController {
     private PositionService positionService;
 
     // 员工申请调岗时需按部门拉取岗位列表；写操作仍限制 HR
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping
     public Result<List<PositionVO>> listByDeptId(@RequestParam Long deptId) {
         List<PositionVO> list = positionService.listByDeptId(deptId);
         return Result.success(list);
     }
 
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping("/{id}")
     public Result<PositionVO> getById(@PathVariable Long id) {
         return Result.success(positionService.getById(id));
     }
 
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER')")
     @PostMapping
     public Result<Void> insert(@Valid @RequestBody PositionCreateDTO dto) {
         positionService.insert(dto);
         return Result.success();
     }
 
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER')")
     @PutMapping("/{id}")
     public Result<Void> update(@PathVariable Long id,@Valid @RequestBody PositionUpdateDTO dto) {
         positionService.update(id,dto);
         return Result.success();
     }
 
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER')")
     @DeleteMapping("/{id}")
     public Result<Void> delete(@PathVariable Long id) {
         positionService.delete(id);

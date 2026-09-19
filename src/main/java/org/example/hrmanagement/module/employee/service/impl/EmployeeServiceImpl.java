@@ -71,7 +71,7 @@ public class EmployeeServiceImpl implements EmployeeService {
     private static final int EXPORT_LIMIT = 5000;
     private static final String DEFAULT_IMPORT_PASSWORD = "Emp@123456";
     private static final List<String> ASSIGNABLE_ROLE_PRIORITY = List.of(
-            "HR_ADMIN", "DEPT_MANAGER", "EMPLOYEE");
+            "HR_ADMIN", "HR_ER", "HR_COMP", "HR_SSC", "DEPT_MANAGER", "EMPLOYEE");
 
     public EmployeeServiceImpl(
             EmployeeMapper employeeMapper,
@@ -213,7 +213,7 @@ public class EmployeeServiceImpl implements EmployeeService {
                 .collect(Collectors.toList());
     }
 
-    /** 每个员工取一个展示角色：HR_ADMIN > DEPT_MANAGER > EMPLOYEE > 其他首个 */
+    /** 每个员工取一个展示角色：HR_ADMIN > HR_ER > HR_COMP > HR_SSC > DEPT_MANAGER > EMPLOYEE */
     private Map<Long, String> loadPrimaryRoleCodeMap(Set<Long> employeeIds) {
         if (employeeIds == null || employeeIds.isEmpty()) {
             return Map.of();
@@ -416,6 +416,7 @@ public class EmployeeServiceImpl implements EmployeeService {
         if (dto.getName() != null) employee.setName(dto.getName());
         if (dto.getDeptId() != null) employee.setDeptId(dto.getDeptId());
         if (dto.getPositionId() != null) employee.setPositionId(dto.getPositionId());
+        if (dto.getManagerEmployeeId() != null) employee.setManagerEmployeeId(dto.getManagerEmployeeId());
         if (dto.getGender() != null) employee.setGender(dto.getGender());
         if (dto.getEmploymentType() != null) employee.setEmploymentType(dto.getEmploymentType());
         if (dto.getStatus() != null) {
@@ -435,6 +436,12 @@ public class EmployeeServiceImpl implements EmployeeService {
         if (dto.getIdCard() != null) employee.setIdCard(dto.getIdCard());
         if (dto.getAvatar() != null) employee.setAvatar(dto.getAvatar());
         if (dto.getRemark() != null) employee.setRemark(dto.getRemark());
+        if (dto.getSeniorityAdjustYears() != null) {
+            if (!SecurityUtil.isHrComp()) {
+                throw new BusinessException("仅薪酬专员或超级管理员可调整认可工龄");
+            }
+            employee.setSeniorityAdjustYears(dto.getSeniorityAdjustYears());
+        }
         employeeMapper.updateById(employee);
 
         if (dto.getPassword() != null && !dto.getPassword().isBlank()) {
@@ -458,7 +465,7 @@ public class EmployeeServiceImpl implements EmployeeService {
 
     private void updateEmployeeRole(Long employeeId, String roleCode) {
         if (!SecurityUtil.isHrStaff()) {
-            throw new BusinessException("仅 HR 管理员或超级管理员可修改员工系统角色");
+            throw new BusinessException("仅 HR 职能角色或超级管理员可修改员工系统角色");
         }
         replaceAssignableRole(employeeId, roleCode);
     }
@@ -698,6 +705,7 @@ public class EmployeeServiceImpl implements EmployeeService {
         Employee employee = new Employee();
         employee.setDeptId(dto.getDeptId());
         employee.setPositionId(dto.getPositionId());
+        employee.setManagerEmployeeId(dto.getManagerEmployeeId());
         employee.setName(dto.getName());
         employee.setAvatar(dto.getAvatar());
         employee.setGender(dto.getGender() !=null ? dto.getGender() : 1);
@@ -723,7 +731,16 @@ public class EmployeeServiceImpl implements EmployeeService {
        vo.setGender(employee.getGender());
        vo.setDeptId(employee.getDeptId());
        vo.setPositionId(employee.getPositionId());
+       vo.setManagerEmployeeId(employee.getManagerEmployeeId());
        vo.setHireDate(employee.getHireDate());
+       vo.setSeniorityAdjustYears(
+               employee.getSeniorityAdjustYears() == null ? 0 : employee.getSeniorityAdjustYears());
+       java.time.LocalDate asOf = java.time.LocalDate.now();
+       vo.setCompanySeniorityYears(
+               org.example.hrmanagement.common.util.SeniorityUtil.companyYears(employee.getHireDate(), asOf));
+       vo.setEffectiveSeniorityYears(
+               org.example.hrmanagement.common.util.SeniorityUtil.effectiveYears(
+                       employee.getHireDate(), employee.getSeniorityAdjustYears(), asOf));
        vo.setIdCard(employee.getIdCard());
        vo.setEmploymentType(employee.getEmploymentType());
        vo.setEmpNo(employee.getEmpNo());

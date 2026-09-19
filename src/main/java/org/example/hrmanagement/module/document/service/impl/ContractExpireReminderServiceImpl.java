@@ -150,7 +150,8 @@ public class ContractExpireReminderServiceImpl implements ContractExpireReminder
     private List<User> listHrUsers() {
         List<Role> roles = roleMapper.selectList(
                 new LambdaQueryWrapper<Role>()
-                        .in(Role::getRoleCode, List.of("SUPER_ADMIN", "HR_ADMIN"))
+                        .in(Role::getRoleCode, List.of(
+                                "SUPER_ADMIN", "HR_ADMIN", "HR_SSC", "HR_COMP", "HR_ER"))
                         .eq(Role::getStatus, 1));
         if (roles.isEmpty()) {
             return List.of();

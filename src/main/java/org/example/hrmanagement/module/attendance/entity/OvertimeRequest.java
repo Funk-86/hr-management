@@ -19,6 +19,8 @@ public class OvertimeRequest extends AuditableEntity {
     private LocalTime startTime;
     private LocalTime endTime;
     private BigDecimal hours;
+    private String compensateType;
+    private BigDecimal payRate;
     private String reason;
     private Integer status;
     private Long approverId;

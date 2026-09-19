@@ -26,21 +26,21 @@ public class PerformanceController {
     private final PerformanceService performanceService;
 
     @Operation(summary = "分页查询考核单")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping
     public Result<PageResult<PerformanceReviewVO>> page(PerformanceQueryDTO query) {
         return Result.success(performanceService.page(query));
     }
 
     @Operation(summary = "考核单详情")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping("/{id}")
     public Result<PerformanceReviewVO> detail(@PathVariable Long id) {
         return Result.success(performanceService.getDetail(id));
     }
 
     @Operation(summary = "员工档案-考核记录")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping("/employee/{employeeId}")
     public Result<List<PerformanceReviewVO>> byEmployee(
             @PathVariable Long employeeId,
@@ -49,7 +49,7 @@ public class PerformanceController {
     }
 
     @Operation(summary = "周期内任务表现提示")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER')")
     @GetMapping("/task-hint")
     public Result<PerformanceTaskHintVO> taskHint(
             @RequestParam Long employeeId,
@@ -60,7 +60,7 @@ public class PerformanceController {
 
     @Operation(summary = "创建考核单")
     @OperationLog(module = "绩效考核", value = "创建考核单")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER')")
     @PostMapping
     public Result<Long> create(@Valid @RequestBody PerformanceSaveDTO dto) {
         return Result.success(performanceService.create(dto));
@@ -68,7 +68,7 @@ public class PerformanceController {
 
     @Operation(summary = "更新考核单")
     @OperationLog(module = "绩效考核", value = "更新考核单")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER')")
     @PutMapping("/{id}")
     public Result<Void> update(@PathVariable Long id, @Valid @RequestBody PerformanceSaveDTO dto) {
         performanceService.update(id, dto);
@@ -77,7 +77,7 @@ public class PerformanceController {
 
     @Operation(summary = "提交考核单")
     @OperationLog(module = "绩效考核", value = "提交考核单")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER')")
     @PostMapping("/{id}/submit")
     public Result<Void> submit(@PathVariable Long id) {
         performanceService.submit(id);
@@ -86,7 +86,7 @@ public class PerformanceController {
 
     @Operation(summary = "确认考核单（归档）")
     @OperationLog(module = "绩效考核", value = "确认考核单")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER')")
     @PostMapping("/{id}/confirm")
     public Result<Void> confirm(@PathVariable Long id) {
         performanceService.confirm(id);
@@ -95,7 +95,7 @@ public class PerformanceController {
 
     @Operation(summary = "删除考核单")
     @OperationLog(module = "绩效考核", value = "删除考核单")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER')")
     @DeleteMapping("/{id}")
     public Result<Void> delete(@PathVariable Long id) {
         performanceService.delete(id);

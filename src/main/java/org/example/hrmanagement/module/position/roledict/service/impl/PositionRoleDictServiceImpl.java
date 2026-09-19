@@ -25,7 +25,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class PositionRoleDictServiceImpl implements PositionRoleDictService {
 
-    private static final Set<String> ASSIGNABLE = Set.of("HR_ADMIN", "DEPT_MANAGER", "EMPLOYEE");
+    private static final Set<String> ASSIGNABLE = Set.of(
+            "HR_ADMIN", "HR_SSC", "HR_COMP", "HR_ER", "DEPT_MANAGER", "EMPLOYEE");
 
     private final PositionRoleDictMapper positionRoleDictMapper;
     private final PositionMapper positionMapper;
@@ -158,7 +159,8 @@ public class PositionRoleDictServiceImpl implements PositionRoleDictService {
             throw new BusinessException("不允许将岗位映射为超级管理员");
         }
         if (!ASSIGNABLE.contains(code)) {
-            throw new BusinessException("角色编码仅支持 HR_ADMIN / DEPT_MANAGER / EMPLOYEE");
+            throw new BusinessException(
+                    "角色编码仅支持 HR_ADMIN / HR_SSC / HR_COMP / HR_ER / DEPT_MANAGER / EMPLOYEE");
         }
         return code;
     }

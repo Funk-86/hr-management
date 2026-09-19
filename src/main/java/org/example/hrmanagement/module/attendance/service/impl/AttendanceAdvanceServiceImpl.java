@@ -20,7 +20,12 @@ import org.example.hrmanagement.module.attendance.mapper.AttendanceAppealMapper;
 import org.example.hrmanagement.module.attendance.mapper.AttendanceMapper;
 import org.example.hrmanagement.module.attendance.mapper.FieldWorkRequestMapper;
 import org.example.hrmanagement.module.attendance.mapper.OvertimeRequestMapper;
+import org.example.hrmanagement.module.attendance.entity.CompLeaveBalance;
+import org.example.hrmanagement.module.attendance.mapper.CompLeaveBalanceMapper;
 import org.example.hrmanagement.module.attendance.service.AttendanceAdvanceService;
+import org.example.hrmanagement.module.workflow.constant.WfBizType;
+import org.example.hrmanagement.module.workflow.service.WorkflowService;
+import org.springframework.context.annotation.Lazy;
 import org.example.hrmanagement.module.attendance.vo.AttendanceAppealVO;
 import org.example.hrmanagement.module.attendance.vo.FieldWorkRequestVO;
 import org.example.hrmanagement.module.attendance.vo.OvertimeRequestVO;
@@ -54,6 +59,11 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
     private final FieldWorkRequestMapper fieldWorkRequestMapper;
     private final AttendanceMapper attendanceMapper;
     private final EmployeeMapper employeeMapper;
+    private final CompLeaveBalanceMapper compLeaveBalanceMapper;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    @Lazy
+    private WorkflowService workflowService;
 
     @Override
     public void createOvertime(OvertimeCreateDTO dto) {
@@ -71,9 +81,17 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
         req.setStartTime(dto.getStartTime());
         req.setEndTime(dto.getEndTime());
         req.setHours(dto.getHours());
+        String compensate = dto.getCompensateType() == null || dto.getCompensateType().isBlank()
+                ? "PAY" : dto.getCompensateType().toUpperCase();
+        if (!"PAY".equals(compensate) && !"LEAVE".equals(compensate)) {
+            throw new BusinessException("补偿方式仅支持 PAY/LEAVE");
+        }
+        req.setCompensateType(compensate);
+        req.setPayRate("PAY".equals(compensate) ? new BigDecimal("1.5") : null);
         req.setReason(dto.getReason());
         req.setStatus(0);
         overtimeRequestMapper.insert(req);
+        workflowService.startTwoLevel(WfBizType.OVERTIME, req.getId(), employeeId, "HR_SSC");
     }
 
     @Override
@@ -96,6 +114,8 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
                 vo.setStartTime(r.getStartTime());
                 vo.setEndTime(r.getEndTime());
                 vo.setHours(r.getHours());
+                vo.setCompensateType(r.getCompensateType());
+                vo.setPayRate(r.getPayRate());
                 vo.setReason(r.getReason());
                 vo.setStatus(r.getStatus());
                 vo.setApproveTime(r.getApproveTime());
@@ -108,10 +128,7 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void approveOvertime(Long id, String remark) {
-        OvertimeRequest req = loadPending(overtimeRequestMapper.selectById(id));
-        fillApprove(req::setApproverId, req::setApproveTime, req::setApproveRemark, req::setStatus, 1, remark);
-        overtimeRequestMapper.updateById(req);
-        writeOvertimeAttendance(req);
+        workflowService.approveCurrent(WfBizType.OVERTIME, id, true, remark);
     }
 
     private void writeOvertimeAttendance(OvertimeRequest req) {
@@ -136,9 +153,7 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
 
     @Override
     public void rejectOvertime(Long id, String remark) {
-        OvertimeRequest req = loadPending(overtimeRequestMapper.selectById(id));
-        fillApprove(req::setApproverId, req::setApproveTime, req::setApproveRemark, req::setStatus, 2, remark);
-        overtimeRequestMapper.updateById(req);
+        workflowService.approveCurrent(WfBizType.OVERTIME, id, false, remark);
     }
 
     @Override
@@ -148,6 +163,7 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
         req.setStatus(3);
         req.setApproveTime(LocalDateTime.now());
         overtimeRequestMapper.updateById(req);
+        workflowService.cancelFlow(WfBizType.OVERTIME, id);
     }
 
     @Override
@@ -173,6 +189,7 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
         appeal.setReason(dto.getReason());
         appeal.setStatus(0);
         appealMapper.insert(appeal);
+        workflowService.startTwoLevel(WfBizType.MAKEUP, appeal.getId(), employeeId, "HR_SSC");
     }
 
     @Override
@@ -209,10 +226,135 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void approveAppeal(Long id, String remark) {
+        workflowService.approveCurrent(WfBizType.MAKEUP, id, true, remark);
+    }
+
+    @Override
+    public void rejectAppeal(Long id, String remark) {
+        workflowService.approveCurrent(WfBizType.MAKEUP, id, false, remark);
+    }
+
+    @Override
+    public void cancelAppeal(Long id) {
         AttendanceAppeal appeal = loadPending(appealMapper.selectById(id));
+        assertOwner(appeal.getEmployeeId());
+        appeal.setStatus(3);
+        appeal.setApproveTime(LocalDateTime.now());
+        appealMapper.updateById(appeal);
+        workflowService.cancelFlow(WfBizType.MAKEUP, id);
+    }
+
+    @Override
+    public void createFieldWork(FieldWorkCreateDTO dto) {
+        Long employeeId = SecurityUtil.requireEmployeeId();
+        FieldWorkRequest req = new FieldWorkRequest();
+        req.setEmployeeId(employeeId);
+        req.setWorkDate(dto.getWorkDate());
+        req.setLocation(dto.getLocation());
+        req.setReason(dto.getReason());
+        req.setStatus(0);
+        fieldWorkRequestMapper.insert(req);
+        workflowService.startTwoLevel(WfBizType.FIELD, req.getId(), employeeId, "HR_SSC");
+    }
+
+    @Override
+    public PageResult<FieldWorkRequestVO> listFieldWork(AttendanceAdvanceQueryDTO query) {
+        LambdaQueryWrapper<FieldWorkRequest> wrapper = new LambdaQueryWrapper<>();
+        applyScope(wrapper, FieldWorkRequest::getEmployeeId);
+        applyAdvanceFilters(wrapper, query, FieldWorkRequest::getStatus,
+                FieldWorkRequest::getWorkDate, FieldWorkRequest::getWorkDate);
+        wrapper.orderByDesc(FieldWorkRequest::getCreatedAt);
+        IPage<FieldWorkRequest> iPage = fieldWorkRequestMapper.selectPage(
+                new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
+        return toPage(iPage, list -> {
+            Map<Long, String> names = loadEmpNames(list.stream().map(FieldWorkRequest::getEmployeeId).collect(Collectors.toSet()));
+            return list.stream().map(r -> {
+                FieldWorkRequestVO vo = new FieldWorkRequestVO();
+                vo.setId(r.getId());
+                vo.setEmployeeId(r.getEmployeeId());
+                vo.setEmployeeName(names.get(r.getEmployeeId()));
+                vo.setWorkDate(r.getWorkDate());
+                vo.setLocation(r.getLocation());
+                vo.setReason(r.getReason());
+                vo.setStatus(r.getStatus());
+                vo.setApproveTime(r.getApproveTime());
+                vo.setApproveRemark(r.getApproveRemark());
+                return vo;
+            }).toList();
+        });
+    }
+
+    
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void approveFieldWork(Long id, String remark) {
+        workflowService.approveCurrent(WfBizType.FIELD, id, true, remark);
+    }
+
+    @Override
+    public void rejectFieldWork(Long id, String remark) {
+        workflowService.approveCurrent(WfBizType.FIELD, id, false, remark);
+    }
+
+    @Override
+    public void cancelFieldWork(Long id) {
+        FieldWorkRequest req = loadPending(fieldWorkRequestMapper.selectById(id));
+        assertOwner(req.getEmployeeId());
+        req.setStatus(3);
+        req.setApproveTime(LocalDateTime.now());
+        fieldWorkRequestMapper.updateById(req);
+        workflowService.cancelFlow(WfBizType.FIELD, id);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void onOvertimeApproved(Long bizId, String remark) {
+        OvertimeRequest req = overtimeRequestMapper.selectById(bizId);
+        if (req == null || req.getStatus() == null || req.getStatus() != 0) {
+            return;
+        }
+        fillApprove(req::setApproverId, req::setApproveTime, req::setApproveRemark, req::setStatus, 1, remark);
+        overtimeRequestMapper.updateById(req);
+        writeOvertimeAttendance(req);
+        if ("LEAVE".equalsIgnoreCase(req.getCompensateType()) && req.getHours() != null) {
+            CompLeaveBalance bal = compLeaveBalanceMapper.selectOne(
+                    new LambdaQueryWrapper<CompLeaveBalance>()
+                            .eq(CompLeaveBalance::getEmployeeId, req.getEmployeeId())
+                            .last("LIMIT 1"));
+            if (bal == null) {
+                bal = new CompLeaveBalance();
+                bal.setEmployeeId(req.getEmployeeId());
+                bal.setHours(req.getHours());
+                bal.setUpdatedAt(LocalDateTime.now());
+                compLeaveBalanceMapper.insert(bal);
+            } else {
+                bal.setHours((bal.getHours() == null ? BigDecimal.ZERO : bal.getHours()).add(req.getHours()));
+                bal.setUpdatedAt(LocalDateTime.now());
+                compLeaveBalanceMapper.updateById(bal);
+            }
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void onOvertimeRejected(Long bizId, String remark) {
+        OvertimeRequest req = overtimeRequestMapper.selectById(bizId);
+        if (req == null || req.getStatus() == null || req.getStatus() != 0) {
+            return;
+        }
+        fillApprove(req::setApproverId, req::setApproveTime, req::setApproveRemark, req::setStatus, 2, remark);
+        overtimeRequestMapper.updateById(req);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void onMakeupApproved(Long bizId, String remark) {
+        AttendanceAppeal appeal = appealMapper.selectById(bizId);
+        if (appeal == null || appeal.getStatus() == null || appeal.getStatus() != 0) {
+            return;
+        }
         fillApprove(appeal::setApproverId, appeal::setApproveTime, appeal::setApproveRemark, appeal::setStatus, 1, remark);
         appealMapper.updateById(appeal);
-
         Attendance existing = null;
         if (appeal.getAttendanceId() != null) {
             existing = attendanceMapper.selectById(appeal.getAttendanceId());
@@ -248,67 +390,25 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
     }
 
     @Override
-    public void rejectAppeal(Long id, String remark) {
-        AttendanceAppeal appeal = loadPending(appealMapper.selectById(id));
+    @Transactional(rollbackFor = Exception.class)
+    public void onMakeupRejected(Long bizId, String remark) {
+        AttendanceAppeal appeal = appealMapper.selectById(bizId);
+        if (appeal == null || appeal.getStatus() == null || appeal.getStatus() != 0) {
+            return;
+        }
         fillApprove(appeal::setApproverId, appeal::setApproveTime, appeal::setApproveRemark, appeal::setStatus, 2, remark);
         appealMapper.updateById(appeal);
     }
 
     @Override
-    public void cancelAppeal(Long id) {
-        AttendanceAppeal appeal = loadPending(appealMapper.selectById(id));
-        assertOwner(appeal.getEmployeeId());
-        appeal.setStatus(3);
-        appeal.setApproveTime(LocalDateTime.now());
-        appealMapper.updateById(appeal);
-    }
-
-    @Override
-    public void createFieldWork(FieldWorkCreateDTO dto) {
-        Long employeeId = SecurityUtil.requireEmployeeId();
-        FieldWorkRequest req = new FieldWorkRequest();
-        req.setEmployeeId(employeeId);
-        req.setWorkDate(dto.getWorkDate());
-        req.setLocation(dto.getLocation());
-        req.setReason(dto.getReason());
-        req.setStatus(0);
-        fieldWorkRequestMapper.insert(req);
-    }
-
-    @Override
-    public PageResult<FieldWorkRequestVO> listFieldWork(AttendanceAdvanceQueryDTO query) {
-        LambdaQueryWrapper<FieldWorkRequest> wrapper = new LambdaQueryWrapper<>();
-        applyScope(wrapper, FieldWorkRequest::getEmployeeId);
-        applyAdvanceFilters(wrapper, query, FieldWorkRequest::getStatus,
-                FieldWorkRequest::getWorkDate, FieldWorkRequest::getWorkDate);
-        wrapper.orderByDesc(FieldWorkRequest::getCreatedAt);
-        IPage<FieldWorkRequest> iPage = fieldWorkRequestMapper.selectPage(
-                new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
-        return toPage(iPage, list -> {
-            Map<Long, String> names = loadEmpNames(list.stream().map(FieldWorkRequest::getEmployeeId).collect(Collectors.toSet()));
-            return list.stream().map(r -> {
-                FieldWorkRequestVO vo = new FieldWorkRequestVO();
-                vo.setId(r.getId());
-                vo.setEmployeeId(r.getEmployeeId());
-                vo.setEmployeeName(names.get(r.getEmployeeId()));
-                vo.setWorkDate(r.getWorkDate());
-                vo.setLocation(r.getLocation());
-                vo.setReason(r.getReason());
-                vo.setStatus(r.getStatus());
-                vo.setApproveTime(r.getApproveTime());
-                vo.setApproveRemark(r.getApproveRemark());
-                return vo;
-            }).toList();
-        });
-    }
-
-    @Override
     @Transactional(rollbackFor = Exception.class)
-    public void approveFieldWork(Long id, String remark) {
-        FieldWorkRequest req = loadPending(fieldWorkRequestMapper.selectById(id));
+    public void onFieldApproved(Long bizId, String remark) {
+        FieldWorkRequest req = fieldWorkRequestMapper.selectById(bizId);
+        if (req == null || req.getStatus() == null || req.getStatus() != 0) {
+            return;
+        }
         fillApprove(req::setApproverId, req::setApproveTime, req::setApproveRemark, req::setStatus, 1, remark);
         fieldWorkRequestMapper.updateById(req);
-
         Attendance existing = attendanceMapper.selectOne(
                 new LambdaQueryWrapper<Attendance>()
                         .eq(Attendance::getEmployeeId, req.getEmployeeId())
@@ -330,18 +430,13 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
     }
 
     @Override
-    public void rejectFieldWork(Long id, String remark) {
-        FieldWorkRequest req = loadPending(fieldWorkRequestMapper.selectById(id));
+    @Transactional(rollbackFor = Exception.class)
+    public void onFieldRejected(Long bizId, String remark) {
+        FieldWorkRequest req = fieldWorkRequestMapper.selectById(bizId);
+        if (req == null || req.getStatus() == null || req.getStatus() != 0) {
+            return;
+        }
         fillApprove(req::setApproverId, req::setApproveTime, req::setApproveRemark, req::setStatus, 2, remark);
-        fieldWorkRequestMapper.updateById(req);
-    }
-
-    @Override
-    public void cancelFieldWork(Long id) {
-        FieldWorkRequest req = loadPending(fieldWorkRequestMapper.selectById(id));
-        assertOwner(req.getEmployeeId());
-        req.setStatus(3);
-        req.setApproveTime(LocalDateTime.now());
         fieldWorkRequestMapper.updateById(req);
     }
 

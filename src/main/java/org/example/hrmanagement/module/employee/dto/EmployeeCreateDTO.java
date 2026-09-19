@@ -16,6 +16,8 @@ public class EmployeeCreateDTO {
     private Long deptId;
     @NotNull
     private Long positionId;
+    /** 直属上级员工ID（可选） */
+    private Long managerEmployeeId;
     @NotNull
     private LocalDate hireDate;
     private Integer gender;

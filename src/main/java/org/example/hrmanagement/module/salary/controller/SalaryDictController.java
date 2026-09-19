@@ -120,7 +120,7 @@ public class SalaryDictController {
 
     @Operation(summary = "任务评分奖金字典列表（评分下拉可读）")
 
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER')")
 
     @GetMapping("/score-bonus-dict")
 

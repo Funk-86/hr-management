@@ -6,7 +6,7 @@ import org.example.hrmanagement.module.personnel.dto.PersonnelChangeCreateDTO;
 import org.example.hrmanagement.module.personnel.dto.PersonnelChangeQueryDTO;
 import org.example.hrmanagement.module.personnel.vo.PersonnelChangeVO;
 
-public interface PersonnelChangeService {
+public interface PersonnelChangeService extends PersonnelWorkflowSupport {
 
     PageResult<PersonnelChangeVO> page(PersonnelChangeQueryDTO query);
 

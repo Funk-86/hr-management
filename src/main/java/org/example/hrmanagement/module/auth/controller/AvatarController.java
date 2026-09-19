@@ -29,7 +29,7 @@ public class AvatarController {
     }
 
     @Operation(summary = "为指定员工上传头像")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @PostMapping("/employees/{employeeId}/avatar")
     public Result<String> uploadEmployeeAvatar(
             @PathVariable Long employeeId,

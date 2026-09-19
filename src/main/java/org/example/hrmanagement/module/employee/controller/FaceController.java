@@ -19,7 +19,7 @@ public class FaceController {
 
 
     @PostMapping("/{employeeId}/face/enroll")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     public Result<Void> enroll(
             @PathVariable Long employeeId,
             @Valid @RequestBody FaceEnrollDTO dto) {
@@ -28,7 +28,7 @@ public class FaceController {
     }
 
     @GetMapping("/{employeeId}/face/status")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     public Result<FaceStatusVO> getFaceStatus(@PathVariable Long employeeId) {
         return Result.success(faceService.getStatus(employeeId));
     }

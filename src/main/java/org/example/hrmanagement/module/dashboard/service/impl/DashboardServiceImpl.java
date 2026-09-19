@@ -91,7 +91,8 @@ public class DashboardServiceImpl implements DashboardService {
         vo.setProjectCount(projectService.countMyActiveProjects());
 
         // 个人考勤日历
-        if (SecurityUtil.hasRole("SUPER_ADMIN") && !SecurityUtil.hasAnyRole("HR_ADMIN", "DEPT_MANAGER", "EMPLOYEE")) {
+        if (SecurityUtil.hasRole("SUPER_ADMIN") && !SecurityUtil.hasAnyRole(
+                "HR_ADMIN", "HR_SSC", "HR_COMP", "HR_ER", "DEPT_MANAGER", "EMPLOYEE")) {
             vo.setTeamCount(0L);
             vo.setDayStatus(new ArrayList<>(Collections.nCopies(totalDays, 0)));
             vo.setPunchDays(0);

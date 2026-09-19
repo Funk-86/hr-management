@@ -1,305 +1,239 @@
 # 智汇人事管理系统
 
-基于 **Spring Boot 4 + MyBatis-Plus + JWT** 后端与 **Vue Vben Admin (Ant Design Vue)** 前端的人事管理系统，支持组织架构、员工、考勤、请假、薪资与 RBAC 权限。
+基于 **Spring Boot 4 + MyBatis-Plus + JWT** 后端与 **Vue Vben Admin（Ant Design Vue）** 前端的企业人事系统。覆盖组织人事、假勤薪酬、项目任务、审批工作流，以及 **招聘闭环 + DeepSeek AI 模拟面试（LiveKit WebRTC）**。
 
 ## 技术栈
 
 | 层级 | 技术 |
 |------|------|
-| 后端 | Java 17、Spring Boot 4.1、Spring Security、JWT、MyBatis-Plus 3.5 |
-| 前端 | Vue 3、Vite、Pinia、Ant Design Vue（Vben Admin） |
+| 后端 | Java 17、Spring Boot 4.1、Spring Security、JWT、MyBatis-Plus 3.5、Flyway |
+| 前端 | Vue 3、Vite、Pinia、Ant Design Vue（Vben Admin）、LiveKit JS Client |
 | 数据库 | MySQL 8.0+ |
+| AI | DeepSeek Chat Completions（流式 SSE）；工作台另有 OpenAI 兼容本地 Ollama |
+| 音视频 | LiveKit Server（本机 Docker / Cloud）；浏览器 TTS 数字人播报 |
 
-## 项目结构
+## 仓库结构
 
 ```
-hr-management/                    # 后端（本仓库）
-├── src/main/java/                # 业务代码
+E:\java\hr-management\              # 后端（本仓库）
+├── src/main/java/.../module/
+│   ├── recruit/                    # 招聘岗位 / 申请 / 邀请 / 求职者注册
+│   ├── interview/                  # AI 模拟面试 / LiveKit / DeepSeek / 录制 / 反作弊
+│   └── ...                         # 组织、员工、考勤、薪资、任务等原有模块
 ├── src/main/resources/
-│   ├── application.yml           # 公共配置
-│   ├── application-dev.yml       # 开发环境
-│   ├── application-prod.yml      # 生产环境
-│   └── db/
-│       ├── schema.sql            # 全量建库 + 测试数据
-│       └── seed-test-data.sql    # 已有库增量补数
-└── deploy/
-    ├── env.prod.example          # 生产环境变量示例
-    └── nginx.conf.example        # Nginx 反向代理示例
+│   ├── application.yml             # 公共配置（含 deepseek / livekit / recruit）
+│   ├── application-dev.yml         # 本地开发（含 LiveKit 开发密钥示例）
+│   └── db/migration/               # Flyway（含 V30 招聘面试）
+└── deploy/                         # Docker / Nginx / 升级包
 
-vue-vben-admin-main/              # 前端（独立目录）
-└── apps/web-antd/                # HR 前端应用
-    ├── .env.development          # 开发：/api 代理到 localhost:8080
-    └── .env.production           # 生产：/api 同域反代
+D:\vue\vue-vben-admin-main\         # 前端（独立目录）
+└── apps/web-antd/                  # HR 前端
+    ├── src/views/hr/recruit/       # 招聘工作台 / 我的求职
+    ├── src/views/hr/interview-room/# AI 面试间
+    └── src/api/hr/recruit.ts | interview.ts
 ```
 
-## 功能模块
+## 功能概览
 
-- **工作台**：个人考勤月历、待审批请假、任务待办/逾期、快捷入口（按角色过滤）
-- **组织**：部门树、岗位管理
-- **员工**：入职建档（自动创建登录账号）、数据权限（员工/经理/HR）、花名册 Excel 导出、试用期提醒
-- **考勤**：自助打卡、人脸打卡、超管代打卡、HR 补录、考勤台账 Excel 导出
-- **请假**：申请、审批、假期类型维护
-- **任务**：上级下发、接收/进度/催办/关闭、看板视图、一层子任务与进度汇总、挂接项目、附件（OSS）、逾期定时提醒
-- **项目**：建档/成员/挂任务、进度自动汇总或负责人锁定确认；工作台「项目」统计参与中的进行中项目
-- **绩效考核**：月/季考核单、经理五级评分、任务表现快照、确认归档进员工档案
-- **入转调离**：调岗/调薪/离职/入职完善，申请→审批→生效（调薪写入个人底薪；入职完善需合同类文档）
-- **统计看板**（HR）：人力分布、考勤异常、发薪汇总、任务/项目完成率
-- **薪资**：月薪生成与发放（底薪优先个人底薪，否则岗位字典+当月任务奖金，可手调扣款）；HR/超管
-- **字典管理**（仅超级管理员）：薪资字典；用户权限字典（按角色勾选能力）；页面字典（按角色配置可见菜单）
-- **文档管理**：员工合同/协议/薪资确认单等 PDF、Word 集中管理（按部门岗位筛选、到期标记、OSS 存储）
-- **个人中心**：基本资料、安全设置（密保手机/邮箱/密保问题/MFA）、消息提醒偏好、改密、人脸录入
-- **通知**：站内消息 + SSE 实时推送
-- **AI 助手**：本地 Ollama 转发问答、任务草稿、待办任务卡片跳转详情
-- **操作日志**：`@OperationLog` 落库，HR/超管分页查询
+### 人事主线
+
+- **工作台**：考勤月历、待办、任务逾期、快捷入口（按角色）
+- **组织 / 员工**：部门树、岗位、花名册、入职建档、试用期提醒
+- **假勤**：打卡（含人脸）、请假审批、节假日与考勤组
+- **协作**：项目、任务、任务大厅
+- **薪酬绩效**：月薪、个人薪资条、绩效考核
+- **入转调离 / 合同 / 文档 / 退休**：人事流程与台账
+- **审批中心**：工作流待办
+- **字典与权限**：角色能力码、页面菜单（超管）
+- **通知 / 操作日志 / AI 助手（Ollama）**
+
+### 招聘 + AI 模拟面试（V30）
+
+| 角色 | 能力 |
+|------|------|
+| `INTERVIEWER` | 岗位与申请管理、邀请链接、开启模拟面试、按 AI 分筛选、回看录像与反作弊 |
+| `CANDIDATE` | 公开注册 / 邀请投递、参加面试、查看本人报告摘要 |
+| `HR_SSC` / `HR_ER` / `SUPER_ADMIN` 等 | 可代管招聘与查看总览 |
+
+流程要点：
+
+1. 面试官发布岗位 → 生成邀请链接（可选）  
+2. 求职者注册或登录后投递简历（文本 / 附件）  
+3. 面试官开启模拟面试 → 候选人进入面试间（**须开启摄像头**）  
+4. DeepSeek 流式开场 / 追问 → 浏览器 TTS 播报数字人文本  
+5. LiveKit 推流（已配置时）；结束生成结构化评分报告  
+6. 客户端录像上传落库；切屏 / 失焦 / 关摄像头上报 proctor，供面试官参考（不自动一票否决）
+
+相关文档与控制台：
+
+- LiveKit 文档：https://docs.livekit.io  
+- LiveKit Cloud：https://cloud.livekit.io  
+- 本机运行：https://docs.livekit.io/home/self-hosting/local/
 
 ## 快速开始
 
 ### 1. 数据库
 
-**全新安装：**
+确保 MySQL 中存在库 `hr_management`。本地开发启动后端时 **Flyway 自动迁移**（含 `V30__recruit_ai_interview.sql`）。
+
+全新安装也可参考历史全量脚本（若仍保留）：
 
 ```bash
 mysql -u root -p < src/main/resources/db/schema.sql
 ```
 
-**已有库补测试数据：**
-
-```bash
-mysql -u root -p hr_management < src/main/resources/db/seed-test-data.sql
-```
-
-**已有库扩充组织/底薪字典/任务评分样例（V10）：** 启动后端时 Flyway 会自动执行 `V10__seed_realistic_org_salary.sql`；也可手动：
-
-```bash
-mysql -u root -p hr_management --default-character-set=utf8mb4 -e "source src/main/resources/db/migration/V10__seed_realistic_org_salary.sql"
-```
+已有库：直接启动后端即可；若 Flyway 历史与本地库不一致，见下文「常见问题」。
 
 ### 2. 后端
 
-修改 `application-dev.yml` 中的数据库账号密码（默认 `root` / `123456`）。
+修改 `application-dev.yml` 中的数据源账号密码（默认 `root` / `123456`）。
 
 ```bash
-cd hr-management
+cd E:\java\hr-management
 mvn spring-boot:run
 ```
 
-- API 根路径：`http://localhost:8080/api`
-- Swagger（仅 dev）：`http://localhost:8080/api/swagger-ui.html`
+或在 IDEA 中运行 `HrManagementApplication`（改代码后请 **Rebuild 再重启**，避免跑旧 `target/classes`）。
+
+- API：`http://localhost:8080/api`
+- Swagger（dev）：`http://localhost:8080/api/swagger-ui.html`
 
 ### 3. 前端
 
-需安装 [pnpm](https://pnpm.io/)（Vben  monorepo 要求）。
+需 [pnpm](https://pnpm.io/)。
 
 ```bash
-cd vue-vben-admin-main
+cd D:\vue\vue-vben-admin-main
 pnpm install
+pnpm -F @vben/web-antd add livekit-client   # 若尚未安装
 pnpm dev:antd
 ```
 
-- 前端地址：`http://localhost:5666`
-- 开发环境通过 Vite 代理：`/api` → `http://localhost:8080`
+- 开发地址：一般为 `https://localhost:5666`（启用 basic-ssl，便于摄像头）
+- 代理：`/api` → `http://127.0.0.1:8080`
 
-### 4. 测试账号
+### 4. 演示账号
 
-| 账号 | 密码 | 角色 | 说明 |
-|------|------|------|------|
-| admin | Admin@123 | 超级管理员 | 无员工绑定，可选员工代打卡 |
-| hr | Hr@2024 | HR 管理员 | 张人事 |
-| manager | Mgr@2024 | 部门经理 | 李经理，技术部 |
-| employee | Emp@2024 | 普通员工 | 王员工，自助打卡/请假 |
+登录时须选择与账号匹配的 **登录角色**。
+
+| 账号 | 密码 | 角色编码 | 说明 |
+|------|------|----------|------|
+| admin | Admin@123 | SUPER_ADMIN | 超级管理员 |
+| hr | Hr@2024 | HR_ADMIN | HR（兼容） |
+| hr_ssc / hr_comp / hr_er | Hr@2024 | HR_SSC / HR_COMP / HR_ER | 职能拆分演示 |
+| manager | Mgr@2024 | DEPT_MANAGER | 部门经理 |
+| employee | Emp@2024 | EMPLOYEE | 普通员工 |
+| interviewer1 | Hr@2024 | INTERVIEWER | 招聘面试官 |
+| candidate1 | Hr@2024 | CANDIDATE | 求职者 |
+
+求职者也可在登录页进入 **求职者注册**，注册成功后用角色「求职者」登录。
+
+## 招聘 / AI 面试联调配置
+
+### DeepSeek（必配才能问答与评分）
+
+```powershell
+$env:DEEPSEEK_KEY = "sk-xxxxxxxx"
+# 可选
+$env:DEEPSEEK_BASE_URL = "https://api.deepseek.com"
+$env:DEEPSEEK_MODEL = "deepseek-chat"
+```
+
+或写入本地覆盖文件 `application-local.yml`（已 gitignore）。
+
+### LiveKit（可选；不配则本地摄像头预览 + TTS，无房间联通）
+
+**本机 Docker（推荐开发）：**
+
+```powershell
+# 先启动 Docker Desktop
+docker run -d --name livekit-dev `
+  -p 7880:7880 -p 7881:7881 -p 7882:7882/udp `
+  livekit/livekit-server --dev --bind 0.0.0.0 --node-ip 127.0.0.1
+```
+
+开发密钥：`devkey` / `secret`。`application-dev.yml` 已示例：
+
+```yaml
+livekit:
+  url: ws://127.0.0.1:7880
+  api-key: devkey
+  api-secret: secret
+```
+
+**LiveKit Cloud：** 在控制台创建项目，将 `wss://...`、API Key、Secret 设为环境变量 `LIVEKIT_URL` / `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET`。
+
+录像默认目录：`./data/interview-recordings`（可用 `LIVEKIT_RECORDING_DIR` 覆盖）。简历附件：`./data/recruit-resumes`。
+
+### 建议验收路径
+
+1. `interviewer1` → 招聘工作台 → 岗位 / 邀请 / 对申请「开启模拟面试」  
+2. `candidate1`（角色求职者）→ 我的求职 → 进入面试间 → 允许摄像头 → 开始面试  
+3. 问答结束后生成报告；面试官按分数筛选、查看 proctor 与录像  
 
 ## Docker 一键启动（MySQL + 后端 + Nginx）
 
-适合本地演示或快速验收，三个容器同域访问 `http://localhost`。
-
-### 前置条件
-
-- 已安装 [Docker Desktop](https://www.docker.com/products/docker-desktop/)
-- 已安装 [pnpm](https://pnpm.io/)（用于构建前端）
-- 前端项目路径正确（默认 `D:/vue/vue-vben-admin-main`）
-
-### 步骤
+适合演示整站。招聘/AI 面试需在 `deploy/.env` 配置 `DEEPSEEK_KEY`；LiveKit 默认走本机 Docker（`wss://公网IP:7880`，安全组放行 7880/7881/TCP 与 7882/UDP）。
 
 ```powershell
-cd e:\java\hr-management\deploy
-
-# 1. 复制环境变量并按需修改 FRONTEND_PATH
+cd E:\java\hr-management\deploy
 copy .env.example .env
-
-# 2. 一键构建前端 + 启动容器
+# 编辑 .env：填 JWT、CORS、DEEPSEEK_KEY；LiveKit 本机默认已写好
 .\start.ps1
 ```
 
-Linux / macOS：
+录像与简历目录挂载：`deploy/data/interview-recordings`、`deploy/data/recruit-resumes`。
 
-```bash
-cd hr-management/deploy
-cp .env.example .env
-chmod +x start.sh && ./start.sh
-```
+访问 `http://localhost`（生产为 HTTPS）。说明见 `deploy/` 目录。
 
-### 架构
-
-```
-浏览器 → Nginx:80
-           ├─ /        → 前端静态文件 (frontend-dist)
-           └─ /api/    → backend:8080 (Spring Boot)
-                              ↓
-                           mysql:3306
-```
-
-### 常用命令
-
-```bash
-cd deploy
-
-docker compose ps          # 查看状态
-docker compose logs -f     # 查看日志
-docker compose down        # 停止
-docker compose down -v     # 停止并清空数据库（重新初始化 schema）
-```
-
-启动后访问 **http://localhost**，使用测试账号 `employee` / `Emp@2024` 登录。
-
-## 一键升级包（推荐）
-
-不必每次手动打包再拷到服务器，可用跨平台脚本或 IDEA 插件生成升级包（含后端 jar、前端 dist、Windows/Linux 应用脚本）：
-
-```powershell
-# Windows
-.\deploy\upgrade\pack-upgrade.ps1
-```
-
-```bash
-# Linux / macOS
-chmod +x deploy/upgrade/pack-upgrade.sh
-./deploy/upgrade/pack-upgrade.sh
-```
-
-产物在 `dist/upgrades/`。服务器解压后执行 `bin/apply.sh` 或 `bin/apply.ps1`。
-
-IDEA 插件：见 [`idea-plugin/README.md`](idea-plugin/README.md)（Tools → HR Upgrade → 生成升级包）。说明见 [`deploy/upgrade/README.md`](deploy/upgrade/README.md)。
-
-## 生产部署
-
-### 后端
-
-1. 打包：
+## 生产部署摘要
 
 ```bash
 mvn -DskipTests package
-# 产物: target/hr-management-0.0.1-SNAPSHOT.jar
+# jar: target/hr-management-0.0.1-SNAPSHOT.jar
 ```
 
-2. 配置环境变量（参考 `deploy/env.prod.example`）：
+关键环境变量：`SPRING_PROFILES_ACTIVE=prod`、数据源、`JWT_SECRET`（≥32 字符）、`APP_CORS_ORIGIN`；招聘场景另加 `DEEPSEEK_KEY`、`LIVEKIT_*`。
 
-| 变量 | 说明 |
-|------|------|
-| `SPRING_PROFILES_ACTIVE` | 固定为 `prod` |
-| `SPRING_DATASOURCE_URL` | MySQL JDBC 连接串 |
-| `SPRING_DATASOURCE_USERNAME` | 数据库用户名 |
-| `SPRING_DATASOURCE_PASSWORD` | 数据库密码 |
-| `JWT_SECRET` | JWT 密钥，**至少 32 字符**，务必更换；生产环境若使用内置默认值，应用将**拒绝启动** |
-| `APP_CORS_ORIGIN` | 前端访问域名，如 `https://hr.example.com` |
-
-**安全说明（v1.0.4+）：**
-
-- 登录/改密接口请求体**不会**写入 info 日志。
-- 站内消息 SSE 使用短时一次性 `ticket`（`POST /notifications/stream-ticket` 签发），**不再**在 URL 中传递 JWT。
-- Docker 部署请复制 [`deploy/.env.example`](deploy/.env.example) 为 `deploy/.env` 并设置强随机 `JWT_SECRET`。
-
-3. 启动示例：
-
-```bash
-export SPRING_PROFILES_ACTIVE=prod
-export SPRING_DATASOURCE_URL="jdbc:mysql://127.0.0.1:3306/hr_management?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=true"
-export SPRING_DATASOURCE_USERNAME=hr_app
-export SPRING_DATASOURCE_PASSWORD=your-password
-export JWT_SECRET=your-long-random-secret-at-least-32-chars
-export APP_CORS_ORIGIN=https://your-domain.com
-
-java -jar target/hr-management-0.0.1-SNAPSHOT.jar
-```
-
-生产 profile 下 **Swagger 默认关闭**，SQL 日志关闭，日志级别为 `info`。
-
-### 前端
-
-1. 确认 `apps/web-antd/.env.production`：
-
-```env
-VITE_GLOB_API_URL=/api
-VITE_ROUTER_HISTORY=hash
-```
-
-- **同域部署**（推荐）：`VITE_GLOB_API_URL=/api`，由 Nginx 将 `/api` 转发到后端。
-- **跨域部署**：改为后端完整地址，如 `https://api.example.com/api`，并确保后端 `APP_CORS_ORIGIN` 包含前端域名。
-
-2. 构建：
+前端：
 
 ```bash
 cd vue-vben-admin-main
-pnpm install
 pnpm build:antd
-# 产物: apps/web-antd/dist
+# 产物 apps/web-antd/dist ，Nginx 同域反代 /api
 ```
 
-3. 将 `dist` 目录部署到 Nginx 静态目录。
+升级包脚本：`deploy/upgrade/`（见该目录 README）。
 
-### Nginx（同域反代）
+## 开发约定
 
-参考 `deploy/nginx.conf.example`：
-
-- `/` → 前端静态文件
-- `/api/` → `http://127.0.0.1:8080/api/`
-
-## 开发说明
-
-### API 约定
-
-- 统一前缀：`/api`（`server.servlet.context-path`）
-- 认证：`Authorization: Bearer <token>`
-- 响应格式：`{ "code": 200, "data": ..., "message": "..." }`
-
-### 主要接口
-
-| 方法 | 路径 | 说明 |
-|------|------|------|
-| POST | `/auth/login` | 登录 |
-| GET | `/auth/userinfo` | 当前用户信息 |
-| GET | `/dashboard/calendar?yearMonth=yyyy-MM` | 个人考勤月历 |
-| POST | `/attendance/check-in` | 上班打卡 |
-| GET | `/employees` | 员工列表（经理+） |
-| POST | `/leave/requests` | 提交请假 |
-
-### 环境切换
-
-| 环境 | Profile | 配置文件 |
-|------|---------|----------|
-| 本地开发 | `dev`（默认） | `application-dev.yml` |
-| 生产 | `prod` | `application-prod.yml` + 环境变量 |
-
-本地覆盖敏感配置可新建 `application-local.yml`（已加入 `.gitignore`），例如：
-
-```yaml
-spring:
-  datasource:
-    password: your-local-password
-```
+- API 前缀：`/api`；认证头：`Authorization: Bearer <token>`
+- 统一响应：`{ "code": 200, "data": ..., "message": "..." }`
+- 招聘：`/recruit/*`；面试：`/interviews/*`；求职者注册：`POST /auth/candidate/register`（匿名）
+- 面试开场 SSE：`GET /interviews/{id}/opening`；作答 SSE：`POST /interviews/{id}/messages`
 
 ## 常见问题
 
-**Q: 登录提示用户名或密码错误？**  
-执行 `seed-test-data.sql` 更新密码，或确认使用上表中的独立密码。
+**登录提示不具备所选角色？**  
+登录页「登录角色」必须与账号角色一致（求职者选 `CANDIDATE` / 求职者）。
 
-**Q: 工作台不显示姓名？**  
-确认 `sys_user.employee_id` 已绑定 `hr_employee.id`，重新登录刷新 userinfo。
+**求职者注册按钮无反应？**  
+硬刷新前端；表单项需带校验规则后提交才会触发。
 
-**Q: 刷新页面后 401？**  
-检查前端 `localStorage` 中 token 是否有效；后端 JWT 默认 24 小时过期。
+**AI 开面报未配置？**  
+设置 `DEEPSEEK_KEY` 并重启后端。
 
-**Q: 生产环境前端仍请求 mock 地址？**  
-确认使用 `pnpm build:antd` 构建，且 `.env.production` 中 `VITE_GLOB_API_URL=/api`。
+**LiveKit 显示已连接但无画面 / ICE 失败？**  
+Docker 启动请加 `--node-ip 127.0.0.1`；确认容器在跑：`docker ps -f name=livekit-dev`。
+
+**列表无 AI 分 / 进不了面试间？**  
+后端源码改过后务必 Rebuild 重启，确保 `interviewSessionId`、`totalScore` 回填生效。
+
+**Flyway Table already exists？**  
+勿在已有完整库上空跑 V1；本地 `application-dev.yml` 的 `baseline-version` 需与现库对齐，且勿只删历史行留空表。
+
+**生产前端仍打 mock？**  
+使用 `pnpm build:antd`，并确认 `.env.production` 中 `VITE_GLOB_API_URL=/api`。
 
 ## License
 

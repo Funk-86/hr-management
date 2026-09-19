@@ -16,6 +16,8 @@ public class OvertimeRequestVO {
     private LocalTime startTime;
     private LocalTime endTime;
     private BigDecimal hours;
+    private String compensateType;
+    private BigDecimal payRate;
     private String reason;
     private Integer status;
     private LocalDateTime approveTime;

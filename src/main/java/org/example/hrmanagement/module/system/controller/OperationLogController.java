@@ -28,7 +28,7 @@ public class OperationLogController {
     private final OperationLogService operationLogService;
 
     @Operation(summary = "操作日志分页查询")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER')")
     @GetMapping
     public Result<PageResult<OperationLogVO>> page(
             @RequestParam(required = false) String module,
@@ -45,7 +45,7 @@ public class OperationLogController {
     }
 
     @Operation(summary = "操作日志详情（含 Request / Response）")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER')")
     @GetMapping("/{id}")
     public Result<OperationLogVO> detail(@PathVariable Long id) {
         return Result.success(operationLogService.getById(id));

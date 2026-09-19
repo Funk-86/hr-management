@@ -24,14 +24,14 @@ public class PersonnelChangeController {
     private final PersonnelChangeService personnelChangeService;
 
     @Operation(summary = "分页查询异动单")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping
     public Result<PageResult<PersonnelChangeVO>> page(PersonnelChangeQueryDTO query) {
         return Result.success(personnelChangeService.page(query));
     }
 
     @Operation(summary = "异动单详情")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping("/{id}")
     public Result<PersonnelChangeVO> detail(@PathVariable Long id) {
         return Result.success(personnelChangeService.getDetail(id));
@@ -39,7 +39,7 @@ public class PersonnelChangeController {
 
     @Operation(summary = "发起异动申请")
     @OperationLog(module = "入转调离", value = "发起异动申请")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @PostMapping
     public Result<Long> create(@Valid @RequestBody PersonnelChangeCreateDTO dto) {
         return Result.success(personnelChangeService.create(dto));
@@ -47,7 +47,7 @@ public class PersonnelChangeController {
 
     @Operation(summary = "审批异动")
     @OperationLog(module = "入转调离", value = "审批异动")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER')")
     @PostMapping("/{id}/approve")
     public Result<Void> approve(@PathVariable Long id, @Valid @RequestBody PersonnelApproveDTO dto) {
         personnelChangeService.approve(id, dto);
@@ -56,7 +56,7 @@ public class PersonnelChangeController {
 
     @Operation(summary = "撤销异动")
     @OperationLog(module = "入转调离", value = "撤销异动")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @PostMapping("/{id}/cancel")
     public Result<Void> cancel(@PathVariable Long id) {
         personnelChangeService.cancel(id);
@@ -65,7 +65,7 @@ public class PersonnelChangeController {
 
     @Operation(summary = "异动生效")
     @OperationLog(module = "入转调离", value = "异动生效")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_ER')")
     @PostMapping("/{id}/effect")
     public Result<Void> effect(@PathVariable Long id) {
         personnelChangeService.effect(id);

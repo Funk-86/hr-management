@@ -94,3 +94,10 @@ aliyun:
       max-size: 20971520         # 20MB
       allowed-types: application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document
       prefix: employee/document/
+
+# 本机 Docker LiveKit（docker run --name livekit-dev ... --dev --bind 0.0.0.0）
+livekit:
+  url: ws://127.0.0.1:7880
+  api-key: devkey
+  api-secret: secret
+  recording-dir: ./data/interview-recordings

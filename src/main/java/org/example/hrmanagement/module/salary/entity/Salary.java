@@ -22,8 +22,14 @@ public class Salary extends AuditableEntity {
     /** 岗位快照 */
     private Long positionId;
 
-    /** 基本工资 */
+    /** 基本工资（含工龄系数后） */
     private BigDecimal baseSalary;
+
+    /** 工龄津贴 */
+    private BigDecimal seniorityPay;
+
+    /** 发薪时有效工龄（年） */
+    private Integer seniorityYears;
 
     /** 任务评分奖金汇总 */
     private BigDecimal taskBonus;

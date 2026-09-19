@@ -6,6 +6,7 @@ import org.example.hrmanagement.module.document.service.ContractExpireReminderSe
 import org.example.hrmanagement.module.employee.service.ProbationReminderService;
 import org.example.hrmanagement.module.task.service.TaskOverdueReminderService;
 import org.example.hrmanagement.module.task.service.TaskService;
+import org.example.hrmanagement.module.workflow.service.WorkflowService;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -20,6 +21,7 @@ public class ScheduledTaskConfig {
     private final ContractExpireReminderService contractExpireReminderService;
     private final TaskOverdueReminderService taskOverdueReminderService;
     private final TaskService taskService;
+    private final WorkflowService workflowService;
 
     @Scheduled(cron = "0 0 9 * * ?")
     public void probationReminder() {
@@ -59,6 +61,17 @@ public class ScheduledTaskConfig {
             log.info("[定时任务] 长期逾期未完成自动关闭 {} 条", closed);
         } catch (Exception e) {
             log.error("[定时任务] 长期逾期自动关闭失败", e);
+        }
+    }
+
+    /** 人事/续签/退休按生效日自动落地 — 每日 00:30 */
+    @Scheduled(cron = "0 30 0 * * ?")
+    public void workflowAutoEffect() {
+        try {
+            int n = workflowService.runAutoEffects();
+            log.info("[定时任务] 审批生效日自动落地 {} 条", n);
+        } catch (Exception e) {
+            log.error("[定时任务] 审批自动生效失败", e);
         }
     }
 

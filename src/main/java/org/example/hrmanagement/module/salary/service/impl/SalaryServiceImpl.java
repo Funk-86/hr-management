@@ -8,6 +8,7 @@ import org.example.hrmanagement.common.dto.PageQuery;
 import org.example.hrmanagement.common.exception.BusinessException;
 import org.example.hrmanagement.common.result.PageResult;
 import org.example.hrmanagement.common.util.SecurityUtil;
+import org.example.hrmanagement.common.util.SeniorityUtil;
 import org.example.hrmanagement.module.attendance.entity.Attendance;
 import org.example.hrmanagement.module.attendance.mapper.AttendanceMapper;
 import org.example.hrmanagement.module.employee.entity.Employee;
@@ -21,6 +22,8 @@ import org.example.hrmanagement.module.salary.dto.SalaryUpdateDTO;
 import org.example.hrmanagement.module.salary.entity.AttendanceDeductRule;
 import org.example.hrmanagement.module.salary.entity.Salary;
 import org.example.hrmanagement.module.salary.entity.SalaryBaseDict;
+import org.example.hrmanagement.module.salary.entity.SeniorityGrade;
+import org.example.hrmanagement.module.salary.service.SeniorityGradeService;
 import org.example.hrmanagement.module.salary.mapper.AttendanceDeductRuleMapper;
 import org.example.hrmanagement.module.salary.mapper.SalaryBaseDictMapper;
 import org.example.hrmanagement.module.salary.mapper.SalaryMapper;
@@ -67,6 +70,7 @@ public class SalaryServiceImpl implements SalaryService {
     private final TaskHallDeductMapper taskHallDeductMapper;
     private final AttendanceMapper attendanceMapper;
     private final AttendanceDeductRuleMapper deductRuleMapper;
+    private final SeniorityGradeService seniorityGradeService;
 
     @Override
     public PageResult<SalaryVO> getSalaryAll(PageQuery page) {
@@ -240,10 +244,10 @@ public class SalaryServiceImpl implements SalaryService {
         vo.setPositionId(employee.getPositionId());
 
         String tip = null;
-        BigDecimal base = BigDecimal.ZERO;
+        BigDecimal postBase = BigDecimal.ZERO;
         if (employee.getBaseSalary() != null) {
-            base = employee.getBaseSalary();
-            tip = "使用员工个人底薪（调薪生效）";
+            postBase = employee.getBaseSalary();
+            tip = "岗位基准=员工个人底薪（调薪生效）";
             if (employee.getPositionId() != null) {
                 Position position = positionMapper.selectById(employee.getPositionId());
                 vo.setPositionName(position == null ? null : position.getPositionName());
@@ -261,8 +265,27 @@ public class SalaryServiceImpl implements SalaryService {
             if (dict == null || dict.getBaseSalary() == null) {
                 tip = "该岗位未配置启用中的底薪字典，底薪按 0，请联系超级管理员在「字典管理-薪资字典」中维护";
             } else {
-                base = dict.getBaseSalary();
+                postBase = dict.getBaseSalary();
+                tip = "岗位基准=岗位底薪字典";
             }
+        }
+
+        LocalDate asOf = month.atEndOfMonth();
+        int companyYears = SeniorityUtil.companyYears(employee.getHireDate(), asOf);
+        int effectiveYears = SeniorityUtil.effectiveYears(
+                employee.getHireDate(), employee.getSeniorityAdjustYears(), asOf);
+        SeniorityGrade grade = seniorityGradeService.matchEnabled(effectiveYears);
+        BigDecimal coeff = grade == null || grade.getSalaryCoeff() == null
+                ? BigDecimal.ONE
+                : grade.getSalaryCoeff();
+        BigDecimal seniorityPay = grade == null || grade.getSeniorityPay() == null
+                ? BigDecimal.ZERO
+                : grade.getSeniorityPay();
+        BigDecimal base = postBase.multiply(coeff).setScale(2, java.math.RoundingMode.HALF_UP);
+        if (grade != null) {
+            tip = (tip == null ? "" : tip + "；")
+                    + "有效工龄" + effectiveYears + "年，系数" + coeff
+                    + "，工龄津贴" + seniorityPay.toPlainString();
         }
 
         BigDecimal taskBonus = sumTaskBonus(employee.getId(), month);
@@ -276,11 +299,15 @@ public class SalaryServiceImpl implements SalaryService {
         }
 
         vo.setBaseSalary(base);
+        vo.setSeniorityPay(seniorityPay);
+        vo.setSeniorityYears(effectiveYears);
+        vo.setCompanySeniorityYears(companyYears);
+        vo.setSalaryCoeff(coeff);
         vo.setTaskBonus(taskBonus);
         vo.setBonus(taskBonus);
         vo.setDeduction(totalDeduct);
         vo.setDeductDetail(deductDetail);
-        vo.setActualSalary(base.add(taskBonus).subtract(totalDeduct));
+        vo.setActualSalary(base.add(seniorityPay).add(taskBonus).subtract(totalDeduct));
         vo.setTip(tip);
         return vo;
     }
@@ -394,10 +421,12 @@ public class SalaryServiceImpl implements SalaryService {
         salary.setSalaryMonth(dto.getSalaryMonth());
         salary.setPositionId(dto.getPositionId() != null ? dto.getPositionId() : employee.getPositionId());
         salary.setBaseSalary(base);
+        salary.setSeniorityPay(dto.getSeniorityPay() != null ? dto.getSeniorityPay() : BigDecimal.ZERO);
+        salary.setSeniorityYears(dto.getSeniorityYears());
         salary.setTaskBonus(taskBonus);
         salary.setBonus(bonus);
         salary.setDeduction(deduction);
-        salary.setActualSalary(base.add(bonus).subtract(deduction));
+        salary.setActualSalary(base.add(salary.getSeniorityPay()).add(bonus).subtract(deduction));
         salary.setStatus(0);
         salary.setRemark(dto.getRemark());
         salaryMapper.insert(salary);
@@ -531,6 +560,8 @@ public class SalaryServiceImpl implements SalaryService {
         salaryVO.setId(salary.getId());
         salaryVO.setEmployeeId(salary.getEmployeeId());
         salaryVO.setBaseSalary(salary.getBaseSalary());
+        salaryVO.setSeniorityPay(salary.getSeniorityPay());
+        salaryVO.setSeniorityYears(salary.getSeniorityYears());
         salaryVO.setTaskBonus(salary.getTaskBonus());
         salaryVO.setActualSalary(salary.getActualSalary());
         salaryVO.setSalaryMonth(salary.getSalaryMonth());

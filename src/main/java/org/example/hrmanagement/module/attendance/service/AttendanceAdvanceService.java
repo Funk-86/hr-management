@@ -9,7 +9,7 @@ import org.example.hrmanagement.module.attendance.vo.AttendanceAppealVO;
 import org.example.hrmanagement.module.attendance.vo.FieldWorkRequestVO;
 import org.example.hrmanagement.module.attendance.vo.OvertimeRequestVO;
 
-public interface AttendanceAdvanceService {
+public interface AttendanceAdvanceService extends AttendanceWorkflowSupport {
     void createOvertime(OvertimeCreateDTO dto);
     PageResult<OvertimeRequestVO> listOvertime(AttendanceAdvanceQueryDTO query);
     void approveOvertime(Long id, String remark);

@@ -28,7 +28,7 @@ public class ProjectController {
     private final ProjectService projectService;
 
     @Operation(summary = "分页查询项目")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping
     public Result<PageResult<ProjectVO>> page(
             @RequestParam(required = false) String scope,
@@ -38,14 +38,14 @@ public class ProjectController {
     }
 
     @Operation(summary = "项目详情")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping("/{id}")
     public Result<ProjectVO> detail(@PathVariable Long id) {
         return Result.success(projectService.getDetail(id));
     }
 
     @Operation(summary = "项目下根任务列表")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping("/{id}/tasks")
     public Result<List<TaskVO>> tasks(@PathVariable Long id) {
         return Result.success(projectService.listProjectTasks(id));
@@ -53,7 +53,7 @@ public class ProjectController {
 
     @Operation(summary = "创建项目")
     @OperationLog(module = "项目管理", value = "创建项目")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER')")
     @PostMapping
     public Result<Long> create(@Valid @RequestBody ProjectCreateDTO dto) {
         return Result.success(projectService.create(dto));
@@ -61,7 +61,7 @@ public class ProjectController {
 
     @Operation(summary = "更新项目")
     @OperationLog(module = "项目管理", value = "更新项目")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER')")
     @PutMapping("/{id}")
     public Result<Void> update(@PathVariable Long id, @Valid @RequestBody ProjectUpdateDTO dto) {
         projectService.update(id, dto);
@@ -70,7 +70,7 @@ public class ProjectController {
 
     @Operation(summary = "确认/锁定项目进度")
     @OperationLog(module = "项目管理", value = "更新项目进度")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER')")
     @PutMapping("/{id}/progress")
     public Result<Void> progress(@PathVariable Long id, @Valid @RequestBody ProjectProgressDTO dto) {
         projectService.updateProgress(id, dto);
@@ -79,7 +79,7 @@ public class ProjectController {
 
     @Operation(summary = "关闭项目")
     @OperationLog(module = "项目管理", value = "关闭项目")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER')")
     @PostMapping("/{id}/close")
     public Result<Void> close(@PathVariable Long id) {
         projectService.close(id);

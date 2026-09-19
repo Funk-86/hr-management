@@ -36,7 +36,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(
                                 "/auth/login",
+                                "/auth/candidate/register",
                                 "/auth/forgot-password/**",
+                                "/recruit/invites/*/public",
+                                "/recruit/jobs/public",
                                 "/notifications/stream",
                                 "/swagger-ui.html",
                                 "/swagger-ui/**",

@@ -13,6 +13,10 @@ public class SalaryPreviewVO {
     private Long positionId;
     private String positionName;
     private BigDecimal baseSalary;
+    private BigDecimal seniorityPay;
+    private Integer seniorityYears;
+    private Integer companySeniorityYears;
+    private BigDecimal salaryCoeff;
     private BigDecimal taskBonus;
     private BigDecimal bonus;
     private BigDecimal deduction;

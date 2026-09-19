@@ -34,6 +34,9 @@ public class Employee extends BaseEntity {
     /** 所属部门ID */
     private Long deptId;
 
+    /** 直属上级员工ID */
+    private Long managerEmployeeId;
+
     /** 岗位ID */
     private Long positionId;
 
@@ -42,6 +45,9 @@ public class Employee extends BaseEntity {
 
     /** 入职日期 */
     private LocalDate hireDate;
+
+    /** 认可工龄调整年数（可正可负） */
+    private Integer seniorityAdjustYears;
 
     /** 试用期结束日期 */
     private LocalDate probationEnd;

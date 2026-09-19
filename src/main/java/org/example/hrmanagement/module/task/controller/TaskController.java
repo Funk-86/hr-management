@@ -45,7 +45,7 @@ public class TaskController {
 
     @Operation(summary = "创建并下发任务")
     @OperationLog(module = "任务管理", value = "创建任务")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER')")
     @PostMapping
     public Result<Void> create(@Valid @RequestBody TaskCreateDto dto) {
         taskService.create(dto);
@@ -89,7 +89,7 @@ public class TaskController {
 
     @Operation(summary = "强制收回大厅任务")
     @OperationLog(module = "任务大厅", value = "强制收回")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER')")
     @PostMapping("/{id}/reclaim")
     public Result<Void> reclaim(
             @PathVariable Long id,
@@ -99,7 +99,7 @@ public class TaskController {
     }
 
     @Operation(summary = "任务列表（mine=我负责的，created=我创建的）")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping
     public Result<PageResult<TaskVO>> list(
             @RequestParam(defaultValue = "mine") String scope,
@@ -109,35 +109,35 @@ public class TaskController {
     }
 
     @Operation(summary = "我的待办任务")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping("/my/todo")
     public Result<List<TaskVO>> myTodo() {
         return Result.success(taskService.listMyTodo());
     }
 
     @Operation(summary = "我的逾期任务")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping("/my/overdue")
     public Result<List<TaskVO>> myOverdue() {
         return Result.success(taskService.listMyOverdue());
     }
 
     @Operation(summary = "工作台待办/逾期统计")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping("/my/stats")
     public Result<TaskTodoStatsVO> myStats() {
         return Result.success(taskService.myTodoStats());
     }
 
     @Operation(summary = "任务看板（按状态分列）")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping("/board")
     public Result<TaskBoardVO> board(@RequestParam(defaultValue = "mine") String scope) {
         return Result.success(taskService.board(scope));
     }
 
     @Operation(summary = "手动触发任务逾期提醒（演示/补跑）")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER')")
     @PostMapping("/overdue-remind/run")
     public Result<Map<String, Integer>> runOverdueRemind() {
         int sent = taskOverdueReminderService.runReminder();
@@ -145,7 +145,7 @@ public class TaskController {
     }
 
     @Operation(summary = "手动触发长期逾期未完成自动关闭（演示/补跑）")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER')")
     @PostMapping("/overdue-auto-close/run")
     public Result<Map<String, Integer>> runOverdueAutoClose() {
         int closed = taskService.autoCloseLongOverdue();
@@ -154,7 +154,7 @@ public class TaskController {
 
     @Operation(summary = "关闭任务（未完成关闭）")
     @OperationLog(module = "任务管理", value = "未完成关闭任务")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER')")
     @PostMapping("/{id}/close")
     public Result<Void> close(@PathVariable Long id) {
         taskService.close(id);
@@ -162,7 +162,7 @@ public class TaskController {
     }
 
     @Operation(summary = "任务详情")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping("/{id}")
     public Result<TaskDetailVO> detail(@PathVariable Long id) {
         return Result.success(taskService.getDetail(id));
@@ -170,7 +170,7 @@ public class TaskController {
 
     @Operation(summary = "接收任务")
     @OperationLog(module = "任务管理", value = "接收任务")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @PostMapping("/{id}/accept")
     public Result<Void> accept(@PathVariable Long id) {
         taskService.accept(id);
@@ -178,7 +178,7 @@ public class TaskController {
     }
 
     @Operation(summary = "更新进度（100 自动完成，返回详情）")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @PostMapping("/{id}/progress")
     public Result<TaskDetailVO> progress(
             @PathVariable Long id,
@@ -187,7 +187,7 @@ public class TaskController {
     }
 
     @Operation(summary = "驳回任务")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @PostMapping("/{id}/reject")
     public Result<Void> reject(
             @PathVariable Long id,
@@ -198,7 +198,7 @@ public class TaskController {
 
     @Operation(summary = "催办任务")
     @OperationLog(module = "任务管理", value = "催办任务")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER')")
     @PostMapping("/{id}/urge")
     public Result<Void> urge(@PathVariable Long id) {
         taskService.urge(id);
@@ -207,7 +207,7 @@ public class TaskController {
 
     @Operation(summary = "对已完成执行人评分")
     @OperationLog(module = "任务管理", value = "任务评分")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER')")
     @PostMapping("/{id}/assignees/{employeeId}/score")
     public Result<Void> scoreAssignee(
             @PathVariable Long id,
@@ -218,14 +218,14 @@ public class TaskController {
     }
 
     @Operation(summary = "任务附件列表")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping("/{id}/attachments")
     public Result<List<TaskAttachmentVO>> listAttachments(@PathVariable Long id) {
         return Result.success(taskAttachmentService.listByTaskId(id));
     }
 
     @Operation(summary = "上传任务附件")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @PostMapping("/{id}/attachments")
     public Result<TaskAttachmentVO> uploadAttachment(
             @PathVariable Long id,
@@ -234,7 +234,7 @@ public class TaskController {
     }
 
     @Operation(summary = "删除任务附件")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @DeleteMapping("/{id}/attachments/{attachmentId}")
     public Result<Void> deleteAttachment(
             @PathVariable Long id,

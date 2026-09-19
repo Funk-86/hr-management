@@ -31,8 +31,20 @@ public class EmployeeVO {
     /** 岗位ID */
     private Long positionId;
 
+    /** 直属上级员工ID */
+    private Long managerEmployeeId;
+
     /** 入职日期 */
     private LocalDate hireDate;
+
+    /** 认可工龄调整年数 */
+    private Integer seniorityAdjustYears;
+
+    /** 司龄（满年，计算字段） */
+    private Integer companySeniorityYears;
+
+    /** 有效工龄（满年，计算字段） */
+    private Integer effectiveSeniorityYears;
 
     /** 试用期结束日期 */
     private LocalDate probationEnd;

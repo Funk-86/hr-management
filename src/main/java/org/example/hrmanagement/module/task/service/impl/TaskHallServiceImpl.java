@@ -61,7 +61,7 @@ public class TaskHallServiceImpl implements TaskHallService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void publish(TaskHallCreateDTO dto) {
-        if (!SecurityUtil.hasAnyRole("HR_ADMIN", "DEPT_MANAGER")) {
+        if (!SecurityUtil.hasAnyRole("HR_ADMIN", "HR_SSC", "DEPT_MANAGER")) {
             throw new BusinessException("仅 HR 或部门经理可发布大厅任务");
         }
         validatePolicy(dto.getOverduePolicy(), dto.getDeductAmount());

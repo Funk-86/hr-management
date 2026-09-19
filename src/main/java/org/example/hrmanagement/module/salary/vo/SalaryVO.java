@@ -15,6 +15,10 @@ public class SalaryVO {
     private Long positionId;
     private String positionName;
     private BigDecimal baseSalary;
+    /** 工龄津贴 */
+    private BigDecimal seniorityPay;
+    /** 发薪时有效工龄 */
+    private Integer seniorityYears;
     /** 任务评分奖金汇总 */
     private BigDecimal taskBonus;
     private BigDecimal bonus;

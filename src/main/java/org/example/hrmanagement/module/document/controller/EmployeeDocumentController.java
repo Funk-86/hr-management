@@ -41,14 +41,14 @@ public class EmployeeDocumentController {
     private final ContractExpireReminderService contractExpireReminderService;
 
     @Operation(summary = "分页查询员工文档")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping
     public Result<PageResult<EmployeeDocumentVO>> page(DocumentQueryDTO query) {
         return Result.success(employeeDocumentService.page(query));
     }
 
     @Operation(summary = "合同到期工作台列表")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER')")
     @GetMapping("/contract-expire")
     public Result<PageResult<ContractExpireVO>> contractExpire(ContractExpireQueryDTO query) {
         return Result.success(employeeDocumentService.pageContractExpire(query));
@@ -56,7 +56,7 @@ public class EmployeeDocumentController {
 
     @Operation(summary = "手动触发合同到期提醒")
     @OperationLog(module = "文档管理", value = "合同到期提醒扫描")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER')")
     @PostMapping("/contract-expire/remind")
     public Result<Map<String, Integer>> remindContractExpire() {
         int sent = contractExpireReminderService.runReminder();
@@ -65,7 +65,7 @@ public class EmployeeDocumentController {
 
     @Operation(summary = "延长劳动合同到期日")
     @OperationLog(module = "文档管理", value = "续签延长到期日")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER')")
     @PutMapping("/{id}/extend-expire")
     public Result<Void> extendExpire(@PathVariable Long id, @Valid @RequestBody DocumentExtendExpireDTO dto) {
         employeeDocumentService.extendExpire(id, dto.getExpireDate(), dto.getRemark());
@@ -74,7 +74,7 @@ public class EmployeeDocumentController {
 
     @Operation(summary = "上传员工文档")
     @OperationLog(module = "文档管理", value = "上传员工文档")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @PostMapping
     public Result<EmployeeDocumentVO> upload(
             @RequestParam Long employeeId,
@@ -90,7 +90,7 @@ public class EmployeeDocumentController {
 
     @Operation(summary = "删除员工文档")
     @OperationLog(module = "文档管理", value = "删除员工文档")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @DeleteMapping("/{id}")
     public Result<Void> delete(@PathVariable Long id) {
         employeeDocumentService.delete(id);
@@ -98,7 +98,7 @@ public class EmployeeDocumentController {
     }
 
     @Operation(summary = "预览/下载员工文档文件")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','DEPT_MANAGER','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER','DEPT_MANAGER','EMPLOYEE')")
     @GetMapping("/{id}/file")
     public ResponseEntity<InputStreamResource> file(
             @PathVariable Long id,
