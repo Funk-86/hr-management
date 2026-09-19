@@ -4,6 +4,8 @@ target/
 !**/src/main/**/target/
 !**/src/test/**/target/
 /docs/
+/data/
+_git_status*.txt
 
 ### STS ###
 .apt_generated
@@ -45,4 +47,4 @@ dist/upgrades/
 idea-plugin/.gradle/
 idea-plugin/.intellijPlatform/
 idea-plugin/build/
-
+idea-plugin/bin/
