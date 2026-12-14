@@ -9,7 +9,7 @@
 | 后端 | Java 17、Spring Boot 4.1、Spring Security、JWT、MyBatis-Plus 3.5、Flyway |
 | 前端 | Vue 3、Vite、Pinia、Ant Design Vue（Vben Admin）、LiveKit JS Client |
 | 数据库 | MySQL 8.0+ |
-| AI | DeepSeek Chat Completions（流式 SSE）；工作台另有 OpenAI 兼容本地 Ollama |
+| AI | DeepSeek Chat Completions（助手对话 + 面试流式 SSE，共用 DEEPSEEK_KEY） |
 | 音视频 | LiveKit Server（本机 Docker / Cloud）；浏览器 TTS 数字人播报 |
 
 ## 仓库结构
@@ -45,7 +45,7 @@ D:\vue\vue-vben-admin-main\         # 前端（独立目录）
 - **入转调离 / 合同 / 文档 / 退休**：人事流程与台账
 - **审批中心**：工作流待办
 - **字典与权限**：角色能力码、页面菜单（超管）
-- **通知 / 操作日志 / AI 助手（Ollama）**
+- **通知 / 操作日志 / AI 助手（DeepSeek）**
 
 ### 招聘 + AI 模拟面试（V30）
 

@@ -1,5 +1,5 @@
-﻿# 一键生成 HR 升级包（Windows）
-# 用法（在仓库根或本目录）:
+﻿# Pack HR upgrade zip (Windows)
+# Usage (from repo root or this folder):
 #   .\deploy\upgrade\pack-upgrade.ps1
 #   .\deploy\upgrade\pack-upgrade.ps1 -BackendOnly
 #   .\deploy\upgrade\pack-upgrade.ps1 -FrontendOnly
@@ -11,10 +11,10 @@ param(
     [switch]$FrontendOnly,
     [switch]$SkipUpload,
     [switch]$SkipRemoteApply,
-    # 由 IDEA 插件显式传入：true / false（优先于配置文件）
+    # IDEA plugin: true/false overrides config
     [string]$IncludeBackend = "",
     [string]$IncludeFrontend = "",
-    # 插件：是否在 SCP 后 SSH 远程 apply（空=跟配置；true/false 覆盖）
+    # IDEA plugin: remote apply after SCP (empty=config)
     [string]$RemoteApply = ""
 )
 
@@ -108,7 +108,7 @@ Copy-Item (Join-Path $Tpl "apply.ps1") (Join-Path $PkgDir "bin\apply.ps1") -Forc
 Copy-Item (Join-Path $Tpl "rollback.sh") (Join-Path $PkgDir "bin\rollback.sh") -Force
 Copy-Item (Join-Path $Tpl "rollback.ps1") (Join-Path $PkgDir "bin\rollback.ps1") -Force
 Copy-Item (Join-Path $Tpl "README.txt") (Join-Path $PkgDir "README.txt") -Force
-# 保证 shell 脚本是 LF，避免服务器 bash 报 set: pipefail / 路径带 \r
+# Normalize packaged shell scripts to LF
 $utf8NoBomLocal = New-Object System.Text.UTF8Encoding $false
 foreach ($shName in @("apply.sh", "rollback.sh")) {
     $shPath = Join-Path $PkgDir ("bin\" + $shName)
@@ -118,11 +118,16 @@ foreach ($shName in @("apply.sh", "rollback.sh")) {
     }
 }
 
-# Docker 部署配套：升级时可覆盖服务器 Dockerfile（支持 prebuilt jar）
+# Optional Docker assets for server apply
 New-Item -ItemType Directory -Force -Path (Join-Path $PkgDir "deploy") | Out-Null
 $Df = Join-Path $RepoRoot "deploy\Dockerfile.backend"
 if (Test-Path $Df) {
     Copy-Item $Df (Join-Path $PkgDir "deploy\Dockerfile.backend") -Force
+}
+$Ngx = Join-Path $RepoRoot "deploy\nginx\default.conf"
+if (Test-Path $Ngx) {
+    New-Item -ItemType Directory -Force -Path (Join-Path $PkgDir "deploy\nginx") | Out-Null
+    Copy-Item $Ngx (Join-Path $PkgDir "deploy\nginx\default.conf") -Force
 }
 
 $ManifestLines = @(
@@ -141,18 +146,18 @@ if (Test-Path -LiteralPath $ZipPath) {
     Remove-Item -LiteralPath $ZipPath -Force
 }
 
-# Compress-Archive 在 Windows 上常因文件被占用失败；改用系统 tar（Win10+ 自带）
+# Prefer tar.exe zip on Windows
 function Compress-UpgradeZip([string]$SourceDir, [string]$DestZip) {
     $parent = Split-Path $SourceDir -Parent
     $name = Split-Path $SourceDir -Leaf
     if (Get-Command tar.exe -ErrorAction SilentlyContinue) {
-        # -a 按扩展名选 zip；-C 进入父目录再压文件夹，避免路径过长/占用问题
+        # tar -a creates zip by extension
         $tarArgs = @("-a", "-cf", $DestZip, "-C", $parent, $name)
         & tar.exe @tarArgs
         if ($LASTEXITCODE -ne 0) { throw "tar zip failed, exit=$LASTEXITCODE" }
         return
     }
-    # 回退：.NET ZipFile（比 Compress-Archive 更稳）
+    # Fallback: .NET ZipFile
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     Start-Sleep -Seconds 2
     [System.IO.Compression.ZipFile]::CreateFromDirectory($SourceDir, $DestZip)
@@ -200,7 +205,7 @@ if (-not $SkipUpload -and $Upload -and $Upload.enabled) {
         Write-Host "upload config incomplete, skip" -ForegroundColor Yellow
     } else {
         Write-Host (">>> mkdir remote " + $RemoteDir) -ForegroundColor Cyan
-        # BatchMode：无终端时不卡在口令/确认；超时避免 IDEA 后台任务一直转圈
+        # BatchMode + timeouts for non-interactive runs
         $SshBase = @(
             "-p", "$Port",
             "-o", "BatchMode=yes",
@@ -225,7 +230,7 @@ if (-not $SkipUpload -and $Upload -and $Upload.enabled) {
         if ($DoRemoteApply) {
             $ZipName = Split-Path $ZipPath -Leaf
             Write-Host (">>> SSH remote apply HR_HOME=" + $HrHome) -ForegroundColor Cyan
-            # 必须用 LF：PowerShell here-string 默认 CRLF，会导致 bash 报 set: - 与路径带 \r
+            # Remote apply script must use LF endings
             $RemoteLines = @(
                 "set -euo pipefail",
                 "cd '$RemoteDir'",

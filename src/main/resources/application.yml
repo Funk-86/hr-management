@@ -3,10 +3,12 @@ spring:
     name: hr-management
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev}
+  jackson:
+    time-zone: Asia/Shanghai
   servlet:
     multipart:
-      max-file-size: 20MB
-      max-request-size: 20MB
+      max-file-size: 50MB
+      max-request-size: 50MB
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -35,7 +37,7 @@ server:
 
 mybatis-plus:
   mapper-locations: classpath*:/mapper/**/*.xml
-  type-aliases-package: org.example.hrmanagement.module.*.entity
+  type-aliases-package: com.funk.hrmanagement.module.*.entity
   configuration:
     map-underscore-to-camel-case: true
   global-config:
@@ -76,19 +78,18 @@ app:
       - http://localhost:*
       - http://127.0.0.1:*
 
-# OpenAI 兼容接口：本地 Ollama 或上线后的云端 API
+# 全局 AI（右下角助手 / 任务草稿）：统一走 DeepSeek（与模拟面试同一套密钥）
 ai:
   enabled: ${AI_ENABLED:true}
-  base-url: ${AI_BASE_URL:http://127.0.0.1:11434/v1}
-  api-key: ${AI_API_KEY:ollama}
-  model: ${AI_MODEL:qwen2.5:3b}
+  base-url: ${AI_BASE_URL:${DEEPSEEK_BASE_URL:https://api.deepseek.com}}
+  api-key: ${AI_API_KEY:${DEEPSEEK_KEY:}}
+  model: ${AI_MODEL:${DEEPSEEK_MODEL:deepseek-chat}}
   timeout-seconds: ${AI_TIMEOUT_SECONDS:120}
-
 
 deepseek:
   api-key: ${DEEPSEEK_KEY:}
   base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
-  model: ${DEEPSEEK_MODEL:deepseek-flash}
+  model: ${DEEPSEEK_MODEL:deepseek-chat}
   connect-timeout-seconds: 10
   read-timeout-seconds: 120
 livekit:

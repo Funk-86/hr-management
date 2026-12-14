@@ -3,21 +3,31 @@ services:
     image: mysql:8.0
     container_name: hr-mysql
     restart: unless-stopped
+    # 小规格 ECS：限制容器内存，避免 MySQL 把整机吃满
+    mem_limit: 512m
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123456}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-hr_management}
       MYSQL_USER: ${MYSQL_USER:-hr_app}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-hr123456}
       TZ: Asia/Shanghai
+    # 仅本机/隧道访问，不对公网暴露
     ports:
-      - "3306:3306"
+      - "127.0.0.1:3306:3306"
     volumes:
       - mysql_data:/var/lib/mysql
-      - ../src/main/resources/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     command: >
       --character-set-server=utf8mb4
       --collation-server=utf8mb4_unicode_ci
       --default-time-zone=+08:00
+      --innodb-buffer-pool-size=128M
+      --innodb-buffer-pool-instances=1
+      --performance-schema=OFF
+      --max-connections=40
+      --table-open-cache=200
+      --tmp-table-size=16M
+      --max-heap-table-size=16M
+      --skip-name-resolve
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-root123456}"]
       interval: 5s
@@ -29,11 +39,12 @@ services:
     image: livekit/livekit-server:latest
     container_name: hr-livekit
     restart: unless-stopped
-    # --dev 固定密钥 devkey/secret；node-ip 必须是公网 IP，供 WebRTC 打洞
+    mem_limit: 256m
+    # 不用 --dev。密钥与后端 LIVEKIT_API_KEY/SECRET 保持一致，上线请换成强随机值
     command: >
-      --dev
       --bind 0.0.0.0
       --node-ip ${LIVEKIT_NODE_IP:-39.105.67.125}
+      --keys ${LIVEKIT_API_KEY:-devkey}:${LIVEKIT_API_SECRET:-secret}
     # 7880 信令走 nginx WSS，不直接暴露明文 ws
     expose:
       - "7880"
@@ -47,12 +58,22 @@ services:
       dockerfile: deploy/Dockerfile.backend
     container_name: hr-backend
     restart: unless-stopped
+    mem_limit: 512m
     depends_on:
       mysql:
         condition: service_healthy
     environment:
       TZ: Asia/Shanghai
-      JAVA_TOOL_OPTIONS: -Duser.timezone=Asia/Shanghai
+      # 限堆：未设 Xmx 时 JVM 常按物理内存估堆，小机易 OOM/假死
+      JAVA_TOOL_OPTIONS: >-
+        -Duser.timezone=Asia/Shanghai
+        -XX:+UseContainerSupport
+        -XX:MaxRAMPercentage=70.0
+        -Xms128m
+        -Xmx384m
+        -XX:+UseG1GC
+        -XX:MaxGCPauseMillis=100
+        -XX:+ExitOnOutOfMemoryError
       SPRING_PROFILES_ACTIVE: prod
       SERVER_PORT: 8080
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-hr_management}?useUnicode=true&characterEncoding=UTF-8&connectionCollation=utf8mb4_unicode_ci&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
@@ -67,7 +88,7 @@ services:
       ALIYUN_OSS_BUCKET: ${ALIYUN_OSS_BUCKET:-funk1}
       ALIYUN_OSS_PUBLIC_DOMAIN: ${ALIYUN_OSS_PUBLIC_DOMAIN:-funk1.oss-cn-beijing.aliyuncs.com}
       SPRING_FLYWAY_BASELINE_ON_MIGRATE: "true"
-      SPRING_FLYWAY_BASELINE_VERSION: "16"
+      SPRING_FLYWAY_BASELINE_VERSION: "0"
       DEEPSEEK_KEY: ${DEEPSEEK_KEY:-}
       DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
@@ -77,6 +98,7 @@ services:
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret}
       LIVEKIT_RECORDING_DIR: ${LIVEKIT_RECORDING_DIR:-/app/data/interview-recordings}
       RECRUIT_RESUME_DIR: ${RECRUIT_RESUME_DIR:-/app/data/recruit-resumes}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
     volumes:
       - ./data/interview-recordings:/app/data/interview-recordings
       - ./data/recruit-resumes:/app/data/recruit-resumes
@@ -87,6 +109,7 @@ services:
     image: nginx:1.27-alpine
     container_name: hr-nginx
     restart: unless-stopped
+    mem_limit: 64m
     depends_on:
       - backend
       - livekit

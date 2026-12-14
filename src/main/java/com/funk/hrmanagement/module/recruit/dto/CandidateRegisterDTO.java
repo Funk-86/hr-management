@@ -1,0 +1,16 @@
+package com.funk.hrmanagement.module.recruit.dto;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import lombok.Data;
+
+@Data
+public class CandidateRegisterDTO {
+    @NotBlank
+    @Size(min = 3, max = 32)
+    private String username;
+    @NotBlank
+    @Size(min = 6, max = 64)
+    private String password;
+    private String inviteToken;
+}

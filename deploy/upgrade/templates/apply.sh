@@ -92,6 +92,13 @@ if [[ -f "$PKG_DIR/backend/hr-management.jar" ]]; then
   fi
 fi
 
+# ----- Nginx 配置（录像大文件下载等）-----
+if [[ -f "$PKG_DIR/deploy/nginx/default.conf" ]]; then
+  mkdir -p "$HR_HOME/nginx"
+  cp -f "$PKG_DIR/deploy/nginx/default.conf" "$HR_HOME/nginx/default.conf"
+  echo ">>> 已更新 $HR_HOME/nginx/default.conf"
+fi
+
 # ----- 前端静态资源 -----
 if [[ -d "$PKG_DIR/frontend" ]] && [[ -n "$(ls -A "$PKG_DIR/frontend" 2>/dev/null || true)" ]]; then
   DEST=""
