@@ -12,6 +12,6 @@ public class SalaryBatchGenerateDTO {
     @NotBlank(message = "salary month required")
     private String salaryMonth;
 
-    /** 空=全部在职员工 */
+    /** 空=核算月内有在职日期的员工（含已离职、已退休） */
     private List<Long> employeeIds;
 }

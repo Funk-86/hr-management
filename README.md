@@ -23,7 +23,7 @@ E:\java\hr-management\              # 后端（本仓库）
 ├── src/main/resources/
 │   ├── application.yml             # 公共配置（含 deepseek / livekit / recruit）
 │   ├── application-dev.yml         # 本地开发（含 LiveKit 开发密钥示例）
-│   └── db/migration/               # Flyway（含 V30 招聘面试）
+│   └── db/                         # Flyway 初始化、增量升级与历史校验
 └── deploy/                         # Docker / Nginx / 升级包
 
 D:\vue\vue-vben-admin-main\         # 前端（独立目录）
@@ -74,15 +74,11 @@ D:\vue\vue-vben-admin-main\         # 前端（独立目录）
 
 ### 1. 数据库
 
-确保 MySQL 中存在库 `hr_management`。本地开发启动后端时 **Flyway 自动迁移**（含 `V30__recruit_ai_interview.sql`）。
+在 MySQL 8 新建一个空库，例如 `hr_management`，使用 `utf8mb4`。首次启动由 Spring Boot 调用 Flyway 建表和写入基础字典。不要先导入历史 `db/schema.sql`，也不要手工运行 `db/history` 中的脚本。
 
-全新安装也可参考历史全量脚本（若仍保留）：
+需要首个管理员时，在首次启动前通过环境变量 `HR_BOOTSTRAP_ADMIN_PASSWORD` 指定密码。Docker 部署可在本机 `deploy/.env` 中设置。新安装且用户表为空时才会创建 `admin`，已有用户不会被覆盖。登录时选择超级管理员，初始化后移除该变量。未设置时不会创建默认账号。
 
-```bash
-mysql -u root -p < src/main/resources/db/schema.sql
-```
-
-已有库：直接启动后端即可；若 Flyway 历史与本地库不一致，见下文「常见问题」。
+已有数据库升级前请阅读[迁移与旧库说明](deploy/seed/README.md)。先备份业务表和 `flyway_schema_history`，并在副本验证。非空库缺少迁移记录时，程序会停止自动升级。
 
 ### 2. 后端
 
@@ -112,21 +108,11 @@ pnpm dev:antd
 - 开发地址：一般为 `https://localhost:5666`（启用 basic-ssl，便于摄像头）
 - 代理：`/api` → `http://127.0.0.1:8080`
 
-### 4. 演示账号
+### 4. 账号和核算
 
-登录时须选择与账号匹配的 **登录角色**。
+登录角色须与账号匹配。通过管理页面维护员工和面试官，求职者可从登录页注册。新库不会生成演示花名册、测试账号或历史工资。
 
-| 账号 | 密码 | 角色编码 | 说明 |
-|------|------|----------|------|
-| admin | Admin@123 | SUPER_ADMIN | 超级管理员 |
-| hr | Hr@2024 | HR_ADMIN | HR（兼容） |
-| hr_ssc / hr_comp / hr_er | Hr@2024 | HR_SSC / HR_COMP / HR_ER | 职能拆分演示 |
-| manager | Mgr@2024 | DEPT_MANAGER | 部门经理 |
-| employee | Emp@2024 | EMPLOYEE | 普通员工 |
-| interviewer1 | Hr@2024 | INTERVIEWER | 招聘面试官 |
-| candidate1 | Hr@2024 | CANDIDATE | 求职者 |
-
-求职者也可在登录页进入 **求职者注册**，注册成功后用角色「求职者」登录。
+批量核算选择在目标月份内至少有一天在职的人员，入职日、离职日和退休日均计入。离职或退休缺少结束日期时，请先核对员工档案。日期规则只决定是否纳入核算，未新增按日折算公式。待审批的工资不可发放或删除。历史已发放但仍待审的申请可由经理驳回关闭。
 
 ## 招聘 / AI 面试联调配置
 
@@ -167,9 +153,11 @@ livekit:
 
 ### 建议验收路径
 
-1. `interviewer1` → 招聘工作台 → 岗位 / 邀请 / 对申请「开启模拟面试」  
-2. `candidate1`（角色求职者）→ 我的求职 → 进入面试间 → 允许摄像头 → 开始面试  
-3. 问答结束后生成报告；面试官按分数筛选、查看 proctor 与录像  
+1. 面试官发布岗位、邀请候选人，在招聘工作台对申请开启模拟面试。
+2. 候选人从「我的求职」进入面试间，允许摄像头和麦克风后开始面试。
+3. 录像按字节偏移分片上传。候选人结束时，页面先确认录像完整，再请求生成报告。报告失败可单独重试。
+4. 网络中断后可在本页重试，或使用同一浏览器、同一账号从「我的求职」恢复上传。浏览器用 IndexedDB 保存未确认的片段和进度，确认后清除。浏览器禁止缓存、空间不足或强制关闭时，未落盘的最后一段可能无法恢复。
+5. 每个请求最多 4 MiB，每段录像最多 2 GiB。面试官先结束时，候选人可在结束后 24 小时内续传已开始的录像。浏览器在读取缓存时清除超过 24 小时的草稿，服务端每日清理两天未更新的临时分片。
 
 ## Docker 一键启动（MySQL + 后端 + Nginx）
 
@@ -189,8 +177,8 @@ copy .env.example .env
 ## 生产部署摘要
 
 ```bash
-mvn -DskipTests package
-# jar: target/hr-management-0.0.1-SNAPSHOT.jar
+mvn clean package
+# target/hrmanagement-0.0.1-SNAPSHOT.jar
 ```
 
 关键环境变量：`SPRING_PROFILES_ACTIVE=prod`、数据源、`JWT_SECRET`（≥32 字符）、`APP_CORS_ORIGIN`；招聘场景另加 `DEEPSEEK_KEY`、`LIVEKIT_*`。
@@ -229,8 +217,9 @@ Docker 启动请加 `--node-ip 127.0.0.1`；确认容器在跑：`docker ps -f n
 **列表无 AI 分 / 进不了面试间？**  
 后端源码改过后务必 Rebuild 重启，确保 `interviewSessionId`、`totalScore` 回填生效。
 
-**Flyway Table already exists？**  
-勿在已有完整库上空跑 V1；本地 `application-dev.yml` 的 `baseline-version` 需与现库对齐，且勿只删历史行留空表。
+**Flyway 报表已存在或校验失败？**
+
+先核对连接指向的数据库、备份和迁移历史。不要删除历史表、盲目执行 repair 或手动重跑旧脚本。详见[升级检查](deploy/seed/README.md)。
 
 **生产前端仍打 mock？**  
 使用 `pnpm build:antd`，并确认 `.env.production` 中 `VITE_GLOB_API_URL=/api`。

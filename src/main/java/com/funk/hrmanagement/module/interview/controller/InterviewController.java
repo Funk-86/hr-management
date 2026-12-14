@@ -28,6 +28,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.List;
+import java.util.UUID;
 
 @Tag(name = "AI模拟面试")
 @RestController
@@ -129,6 +130,22 @@ public class InterviewController {
         return Result.success(interviewService.uploadRecording(id, file, durationSec));
     }
 
+    @Operation(summary = "按字节偏移续传候选人录像，返回下一片偏移量")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_ER','INTERVIEWER','CANDIDATE')")
+    @PostMapping("/{id}/recording/{upload}/parts")
+    public Result<Long> uploadPart(@PathVariable Long id, @PathVariable UUID upload,
+                                   @RequestParam long offset, @RequestParam("file") MultipartFile file) {
+        return Result.success(interviewService.uploadPart(id, upload, offset, file));
+    }
+
+    @Operation(summary = "确认录像完整并保存，重复确认返回同一条记录")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_ER','INTERVIEWER','CANDIDATE')")
+    @PostMapping("/{id}/recording/{upload}/finish")
+    public Result<InterviewRecording> finishUpload(@PathVariable Long id, @PathVariable UUID upload,
+                                                   @RequestParam long totalBytes, @RequestParam int durationSec) {
+        return Result.success(interviewService.finishUpload(id, upload, totalBytes, durationSec));
+    }
+
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_ER','INTERVIEWER','CANDIDATE')")
     @GetMapping("/{id}/recording")
     public Result<List<InterviewRecording>> listRecordings(@PathVariable Long id) {
@@ -141,8 +158,9 @@ public class InterviewController {
         Resource resource = interviewService.loadRecordingFile(id, recId);
         InterviewRecording meta = interviewService.getRecordingMeta(id, recId);
         MediaType mediaType = resolveRecordingMediaType(meta);
+        String suffix = "mp4".equalsIgnoreCase(mediaType.getSubtype()) ? ".mp4" : ".webm";
         ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"recording-" + recId + ".webm\"")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"recording-" + recId + suffix + "\"")
                 .contentType(mediaType);
         try {
             long len = resource.contentLength();

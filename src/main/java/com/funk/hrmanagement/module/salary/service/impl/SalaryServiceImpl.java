@@ -47,6 +47,7 @@ import com.funk.hrmanagement.module.task.entity.TaskAssignee;
 import com.funk.hrmanagement.module.task.entity.TaskHallDeduct;
 import com.funk.hrmanagement.module.task.mapper.TaskAssigneeMapper;
 import com.funk.hrmanagement.module.task.mapper.TaskHallDeductMapper;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -55,11 +56,11 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -266,6 +267,11 @@ public class SalaryServiceImpl implements SalaryService {
         Employee employee = requireEmployee(dto.getEmployeeId());
         YearMonth month = parseMonth(dto.getSalaryMonth());
 
+        SalaryEligibility.requireEligible(employee, month);
+        return calculate(employee, month, loadInputs(List.of(employee), month));
+    }
+
+    private SalaryPreviewVO calculate(Employee employee, YearMonth month, PayrollInputs inputs) {
         SalaryPreviewVO vo = new SalaryPreviewVO();
         vo.setEmployeeId(employee.getId());
         vo.setEmpNo(employee.getEmpNo());
@@ -279,19 +285,13 @@ public class SalaryServiceImpl implements SalaryService {
             postBase = employee.getBaseSalary();
             tip = "岗位基准=员工个人底薪（调薪生效）";
             if (employee.getPositionId() != null) {
-                Position position = positionMapper.selectById(employee.getPositionId());
-                vo.setPositionName(position == null ? null : position.getPositionName());
+                vo.setPositionName(inputs.positionNames().get(employee.getPositionId()));
             }
         } else if (employee.getPositionId() == null) {
             tip = "员工未关联岗位，底薪按 0，请先维护岗位与底薪字典";
         } else {
-            Position position = positionMapper.selectById(employee.getPositionId());
-            vo.setPositionName(position == null ? null : position.getPositionName());
-            SalaryBaseDict dict = salaryBaseDictMapper.selectOne(
-                    new LambdaQueryWrapper<SalaryBaseDict>()
-                            .eq(SalaryBaseDict::getPositionId, employee.getPositionId())
-                            .eq(SalaryBaseDict::getStatus, 1)
-                            .last("LIMIT 1"));
+            vo.setPositionName(inputs.positionNames().get(employee.getPositionId()));
+            SalaryBaseDict dict = inputs.baseSalaries().get(employee.getPositionId());
             if (dict == null || dict.getBaseSalary() == null) {
                 tip = "该岗位未配置启用中的底薪字典，底薪按 0，请联系超级管理员在「字典管理-薪资字典」中维护";
             } else {
@@ -304,7 +304,7 @@ public class SalaryServiceImpl implements SalaryService {
         int companyYears = SeniorityUtil.companyYears(employee.getHireDate(), asOf);
         int effectiveYears = SeniorityUtil.effectiveYears(
                 employee.getHireDate(), employee.getSeniorityAdjustYears(), asOf);
-        SeniorityGrade grade = seniorityGradeService.matchEnabled(effectiveYears);
+        SeniorityGrade grade = inputs.gradeFor(effectiveYears);
         BigDecimal coeff = grade == null || grade.getSalaryCoeff() == null
                 ? BigDecimal.ONE
                 : grade.getSalaryCoeff();
@@ -318,13 +318,11 @@ public class SalaryServiceImpl implements SalaryService {
                     + "，工龄津贴" + seniorityPay.toPlainString();
         }
 
-        BigDecimal taskBonus = sumTaskBonus(employee.getId(), month);
-        DeductCalc deductCalc = calcAttendanceDeduction(employee.getId(), month);
-        BigDecimal hallDeduct = sumTaskHallDeduct(employee.getId(), month);
-        boolean rewardOn = isRewardEnabled(month.format(MONTH_FMT));
-        if (!rewardOn) {
-            taskBonus = BigDecimal.ZERO;
-            hallDeduct = BigDecimal.ZERO;
+        BigDecimal taskBonus = inputs.bonuses().getOrDefault(employee.getId(), BigDecimal.ZERO);
+        DeductCalc deductCalc = calcAttendanceDeduction(
+                inputs.attendance().getOrDefault(employee.getId(), List.of()), inputs.deductRules());
+        BigDecimal hallDeduct = inputs.hallDeductions().getOrDefault(employee.getId(), BigDecimal.ZERO);
+        if (!inputs.rewardOn()) {
             tip = (tip == null ? "" : tip + "；") + "本月未启用奖惩，任务奖金和任务扣款按 0";
         }
         BigDecimal totalDeduct = deductCalc.total.add(hallDeduct);
@@ -343,7 +341,7 @@ public class SalaryServiceImpl implements SalaryService {
         vo.setBonus(taskBonus);
         vo.setDeduction(totalDeduct);
         vo.setDeductDetail(deductDetail);
-        StatutoryPack statutory = calcStatutory(base, seniorityPay, taskBonus);
+        StatutoryPack statutory = calcStatutory(base, seniorityPay, taskBonus, inputs.rates());
         vo.setSocialInsurance(statutory.social());
         vo.setHousingFund(statutory.housing());
         vo.setIncomeTax(statutory.tax());
@@ -376,53 +374,63 @@ public class SalaryServiceImpl implements SalaryService {
     public SalaryBatchGenerateVO generateBatch(SalaryBatchGenerateDTO dto) {
         YearMonth month = parseMonth(dto.getSalaryMonth());
         String monthText = month.format(MONTH_FMT);
+        SalaryBatchGenerateVO result = new SalaryBatchGenerateVO();
         List<Employee> employees;
         if (dto.getEmployeeIds() != null && !dto.getEmployeeIds().isEmpty()) {
-            employees = employeeMapper.selectBatchIds(dto.getEmployeeIds());
+            Set<Long> requested = new LinkedHashSet<>(dto.getEmployeeIds());
+            employees = employeeMapper.selectByIds(requested);
+            employees.forEach(employee -> requested.remove(employee.getId()));
+            requested.forEach(id -> recordFailure(result, "员工 " + id + " 不存在"));
         } else {
-            employees = employeeMapper.selectList(
-                    new LambdaQueryWrapper<Employee>().in(Employee::getStatus, 1, 2));
+            employees = employeeMapper.selectList(new LambdaQueryWrapper<Employee>()
+                    .le(Employee::getHireDate, month.atEndOfMonth())
+                    .and(q -> q.ge(Employee::getLeaveDate, month.atDay(1))
+                            .or(active -> active.isNull(Employee::getLeaveDate).in(Employee::getStatus, 1, 2)))
+                    .orderByAsc(Employee::getId));
         }
-        SalaryBatchGenerateVO result = new SalaryBatchGenerateVO();
-        for (Employee emp : employees) {
-            if (emp == null || emp.getId() == null) {
+
+        // Limit the attendance and task rows held at once. No repeated preview or per-person rule queries.
+        final int pageSize = 200;
+        for (int from = 0; from < employees.size(); from += pageSize) {
+            List<Employee> group = employees.subList(from, Math.min(from + pageSize, employees.size()));
+            Set<Long> existing = salaryMapper.selectList(new LambdaQueryWrapper<Salary>()
+                            .select(Salary::getEmployeeId)
+                            .eq(Salary::getSalaryMonth, monthText)
+                            .in(Salary::getEmployeeId, group.stream().map(Employee::getId).toList()))
+                    .stream().map(Salary::getEmployeeId).collect(Collectors.toSet());
+            List<Employee> eligible = new ArrayList<>();
+            for (Employee emp : group) {
+                try {
+                    SalaryEligibility.requireEligible(emp, month);
+                    if (existing.contains(emp.getId())) {
+                        recordFailure(result, emp.getName() + "(" + emp.getEmpNo() + ")：当月已有薪资记录，已跳过");
+                    } else {
+                        eligible.add(emp);
+                    }
+                } catch (BusinessException e) {
+                    recordFailure(result, emp.getName() + "：" + e.getMessage());
+                }
+            }
+            if (eligible.isEmpty()) {
                 continue;
             }
-            try {
-                Long exists = salaryMapper.selectCount(new LambdaQueryWrapper<Salary>()
-                        .eq(Salary::getEmployeeId, emp.getId())
-                        .eq(Salary::getSalaryMonth, monthText));
-                if (exists != null && exists > 0) {
-                    result.setFailed(result.getFailed() + 1);
-                    result.getErrors().add(emp.getName() + "(" + emp.getEmpNo() + "): 当月已有薪资记录，已跳过");
-                    continue;
+            PayrollInputs inputs = loadInputs(eligible, month);
+            for (Employee emp : eligible) {
+                try {
+                    SalaryPreviewVO preview = calculate(emp, month, inputs);
+                    insertPreview(preview, preview.getDeductDetail());
+                    result.setSuccess(result.getSuccess() + 1);
+                } catch (BusinessException e) {
+                    recordFailure(result, emp.getName() + "：" + e.getMessage());
                 }
-                SalaryGenerateDTO gen = new SalaryGenerateDTO();
-                gen.setEmployeeId(emp.getId());
-                gen.setSalaryMonth(monthText);
-                SalaryPreviewVO preview = previewGenerate(gen);
-                SalaryCreateDTO create = new SalaryCreateDTO();
-                create.setEmployeeId(emp.getId());
-                create.setSalaryMonth(monthText);
-                create.setPositionId(preview.getPositionId());
-                create.setBaseSalary(preview.getBaseSalary());
-                create.setSeniorityPay(preview.getSeniorityPay());
-                create.setSeniorityYears(preview.getSeniorityYears());
-                create.setBonus(preview.getBonus());
-                create.setDeduction(preview.getDeduction());
-                create.setSocialInsurance(preview.getSocialInsurance());
-                create.setHousingFund(preview.getHousingFund());
-                create.setIncomeTax(preview.getIncomeTax());
-                create.setRemark(preview.getDeductDetail());
-                createSalary(create);
-                result.setSuccess(result.getSuccess() + 1);
-            } catch (Exception e) {
-                result.setFailed(result.getFailed() + 1);
-                result.getErrors().add((emp.getName() != null ? emp.getName() : emp.getId())
-                        + ": " + e.getMessage());
             }
         }
         return result;
+    }
+
+    private static void recordFailure(SalaryBatchGenerateVO result, String message) {
+        result.setFailed(result.getFailed() + 1);
+        result.getErrors().add(message);
     }
 
     @Override
@@ -453,20 +461,7 @@ public class SalaryServiceImpl implements SalaryService {
                 "金额" + dto.getUnitAmount() + "，启用" + dto.getEnabled());
     }
 
-    private DeductCalc calcAttendanceDeduction(Long employeeId, YearMonth month) {
-        LocalDate start = month.atDay(1);
-        LocalDate end = month.atEndOfMonth();
-        List<Attendance> records = attendanceMapper.selectList(
-                new LambdaQueryWrapper<Attendance>()
-                        .eq(Attendance::getEmployeeId, employeeId)
-                        .ge(Attendance::getAttendDate, start)
-                        .le(Attendance::getAttendDate, end)
-        );
-
-        Map<String, AttendanceDeductRule> rules = deductRuleMapper.selectList(
-                new LambdaQueryWrapper<AttendanceDeductRule>().eq(AttendanceDeductRule::getEnabled, 1)
-        ).stream().collect(Collectors.toMap(AttendanceDeductRule::getRuleCode, r -> r, (a, b) -> a));
-
+    private DeductCalc calcAttendanceDeduction(List<Attendance> records, Map<String, AttendanceDeductRule> rules) {
         long lateDays = records.stream().filter(a -> Objects.equals(a.getStatus(), STATUS_LATE)).count();
         long absentDays = records.stream().filter(a -> Objects.equals(a.getStatus(), STATUS_ABSENT)).count();
         long missingDays = records.stream().filter(a -> {
@@ -527,13 +522,13 @@ public class SalaryServiceImpl implements SalaryService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void createSalary(SalaryCreateDTO dto) {
-        requireEmployee(dto.getEmployeeId());
-        assertUniqueMonth(dto.getEmployeeId(), dto.getSalaryMonth(), null);
         SalaryGenerateDTO gen = new SalaryGenerateDTO();
         gen.setEmployeeId(dto.getEmployeeId());
         gen.setSalaryMonth(dto.getSalaryMonth());
-        SalaryPreviewVO preview = previewGenerate(gen);
+        insertPreview(previewGenerate(gen), dto.getRemark());
+    }
 
+    private void insertPreview(SalaryPreviewVO preview, String remark) {
         Salary salary = new Salary();
         salary.setEmployeeId(preview.getEmployeeId());
         salary.setSalaryMonth(preview.getSalaryMonth());
@@ -552,8 +547,13 @@ public class SalaryServiceImpl implements SalaryService {
         salary.setLocked(1);
         salary.setVersionNo(1);
         salary.setTraceDetail(preview.getTraceDetail());
-        salary.setRemark(dto.getRemark());
-        salaryMapper.insert(salary);
+        salary.setRemark(remark);
+        try {
+            salaryMapper.insert(salary);
+        } catch (DuplicateKeyException duplicate) {
+            // uk_emp_month also protects concurrent individual and batch generation.
+            throw new BusinessException("该员工该月份已有薪资记录");
+        }
     }
 
     @Override
@@ -574,19 +574,8 @@ public class SalaryServiceImpl implements SalaryService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void paySalary(Long id, LocalDate payDate) {
-        if (id == null) {
-            throw new BusinessException("编号不能为空");
-        }
-        Salary salary = salaryMapper.selectById(id);
-        if (salary == null) {
-            throw new BusinessException("薪资不存在");
-        }
-        if (salary.getStatus() != null && salary.getStatus() == 1) {
-            throw new BusinessException("该薪资已发放，请勿重复操作");
-        }
-        if (salary.getStatus() == null || salary.getStatus() != 0) {
-            throw new BusinessException("当前状态无法发放");
-        }
+        Salary salary = lockUnpaidSalary(id);
+        ensureNoPendingAdjustment(id);
         salary.setStatus(1);
         salary.setPayDate(payDate != null ? payDate : LocalDate.now());
         salaryMapper.updateById(salary);
@@ -595,65 +584,70 @@ public class SalaryServiceImpl implements SalaryService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteSalary(Long id) {
-        if (id == null) {
-            throw new BusinessException("编号不能为空");
-        }
-        Salary salary = salaryMapper.selectById(id);
-        if (salary == null) {
-            throw new BusinessException("薪资记录不存在");
-        }
-        if (!isPayrollManager()) {
-            throw new BusinessException("仅人事经理可删除未发放的核算");
-        }
-        if (salary.getStatus() == null || salary.getStatus() != 0) {
-            throw new BusinessException("仅待发放状态的薪资可删除");
-        }
+        assertPayrollManager();
+        lockUnpaidSalary(id);
+        ensureNoPendingAdjustment(id);
         salaryMapper.deleteById(id);
     }
 
-    private BigDecimal sumTaskBonus(Long employeeId, YearMonth month) {
-        LocalDateTime start = month.atDay(1).atStartOfDay();
-        LocalDateTime end = month.atEndOfMonth().atTime(LocalTime.MAX);
-        List<TaskAssignee> list = taskAssigneeMapper.selectList(
-                new LambdaQueryWrapper<TaskAssignee>()
-                        .eq(TaskAssignee::getEmployeeId, employeeId)
-                        .eq(TaskAssignee::getStatus, 2)
-                        .eq(TaskAssignee::getProgressConfirmed, 1)
-                        .isNotNull(TaskAssignee::getScoreBonus)
-                        .ge(TaskAssignee::getFinishTime, start)
-                        .le(TaskAssignee::getFinishTime, end));
-        return list.stream()
-                .map(TaskAssignee::getScoreBonus)
-                .filter(Objects::nonNull)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-    }
-
-    private BigDecimal sumTaskHallDeduct(Long employeeId, YearMonth month) {
-        String deductMonth = month.format(MONTH_FMT);
-        List<TaskHallDeduct> list = taskHallDeductMapper.selectList(
-                new LambdaQueryWrapper<TaskHallDeduct>()
-                        .eq(TaskHallDeduct::getEmployeeId, employeeId)
-                        .eq(TaskHallDeduct::getDeductMonth, deductMonth));
-        return list.stream()
-                .map(TaskHallDeduct::getAmount)
-                .filter(Objects::nonNull)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-    }
-
-    private StatutoryPack resolveStatutory(SalaryCreateDTO dto, BigDecimal base, BigDecimal seniorityPay, BigDecimal bonus) {
-        if (dto.getSocialInsurance() != null || dto.getHousingFund() != null || dto.getIncomeTax() != null) {
-            return new StatutoryPack(
-                    nz(dto.getSocialInsurance()),
-                    nz(dto.getHousingFund()),
-                    nz(dto.getIncomeTax()));
+    private record PayrollInputs(Map<Long, String> positionNames, Map<Long, SalaryBaseDict> baseSalaries,
+                                 List<SeniorityGrade> grades, Map<String, BigDecimal> rates,
+                                 Map<String, AttendanceDeductRule> deductRules, Map<Long, List<Attendance>> attendance,
+                                 boolean rewardOn, Map<Long, BigDecimal> bonuses, Map<Long, BigDecimal> hallDeductions) {
+        SeniorityGrade gradeFor(int years) {
+            return grades.stream()
+                    .filter(g -> (g.getMinYears() == null || years >= g.getMinYears())
+                            && (g.getMaxYears() == null || years < g.getMaxYears()))
+                    .findFirst().orElse(null);
         }
-        return calcStatutory(base, seniorityPay, bonus);
     }
 
-    private StatutoryPack calcStatutory(BigDecimal base, BigDecimal seniorityPay, BigDecimal bonus) {
-        BigDecimal socialRate = ruleRate("SOCIAL");
-        BigDecimal housingRate = ruleRate("HOUSING");
-        BigDecimal taxRate = ruleRate("TAX_RATE");
+    private PayrollInputs loadInputs(List<Employee> employees, YearMonth month) {
+        List<Long> ids = employees.stream().map(Employee::getId).toList();
+        Set<Long> positions = employees.stream().map(Employee::getPositionId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, String> names = positions.isEmpty() ? Map.of() : positionMapper.selectByIds(positions)
+                .stream().collect(Collectors.toMap(Position::getId, Position::getPositionName));
+        Map<Long, SalaryBaseDict> bases = positions.isEmpty() ? Map.of() : salaryBaseDictMapper.selectList(
+                new LambdaQueryWrapper<SalaryBaseDict>().in(SalaryBaseDict::getPositionId, positions)
+                        .eq(SalaryBaseDict::getStatus, 1)).stream()
+                .collect(Collectors.toMap(SalaryBaseDict::getPositionId, r -> r));
+        Map<String, BigDecimal> rates = statutoryRuleMapper.selectList(new LambdaQueryWrapper<SalaryStatutoryRule>()
+                        .eq(SalaryStatutoryRule::getEnabled, 1)).stream()
+                .collect(Collectors.toMap(SalaryStatutoryRule::getRuleCode, r -> nz(r.getRate())));
+        Map<String, AttendanceDeductRule> rules = deductRuleMapper.selectList(
+                        new LambdaQueryWrapper<AttendanceDeductRule>().eq(AttendanceDeductRule::getEnabled, 1))
+                .stream().collect(Collectors.toMap(AttendanceDeductRule::getRuleCode, r -> r));
+        Map<Long, List<Attendance>> records = attendanceMapper.selectList(new LambdaQueryWrapper<Attendance>()
+                        .select(Attendance::getEmployeeId, Attendance::getStatus, Attendance::getCheckIn, Attendance::getCheckOut)
+                        .in(Attendance::getEmployeeId, ids)
+                        .between(Attendance::getAttendDate, month.atDay(1), month.atEndOfMonth()))
+                .stream().collect(Collectors.groupingBy(Attendance::getEmployeeId));
+        boolean rewardOn = isRewardEnabled(month.format(MONTH_FMT));
+        Map<Long, BigDecimal> bonuses = rewardOn ? taskAssigneeMapper.selectList(new LambdaQueryWrapper<TaskAssignee>()
+                        .select(TaskAssignee::getEmployeeId, TaskAssignee::getScoreBonus)
+                        .in(TaskAssignee::getEmployeeId, ids)
+                        .eq(TaskAssignee::getStatus, 2).eq(TaskAssignee::getProgressConfirmed, 1)
+                        .isNotNull(TaskAssignee::getScoreBonus)
+                        .ge(TaskAssignee::getFinishTime, month.atDay(1).atStartOfDay())
+                        .lt(TaskAssignee::getFinishTime, month.plusMonths(1).atDay(1).atStartOfDay()))
+                .stream().collect(Collectors.toMap(TaskAssignee::getEmployeeId, TaskAssignee::getScoreBonus, BigDecimal::add))
+                : Map.of();
+        Map<Long, BigDecimal> deductions = rewardOn ? taskHallDeductMapper.selectList(new LambdaQueryWrapper<TaskHallDeduct>()
+                        .select(TaskHallDeduct::getEmployeeId, TaskHallDeduct::getAmount)
+                        .in(TaskHallDeduct::getEmployeeId, ids)
+                        .eq(TaskHallDeduct::getDeductMonth, month.format(MONTH_FMT)))
+                .stream().collect(Collectors.toMap(TaskHallDeduct::getEmployeeId, TaskHallDeduct::getAmount, BigDecimal::add))
+                : Map.of();
+        return new PayrollInputs(names, bases, seniorityGradeService.enabledGrades(), rates, rules, records,
+                rewardOn, bonuses, deductions);
+    }
+
+    private StatutoryPack calcStatutory(BigDecimal base, BigDecimal seniorityPay, BigDecimal bonus,
+                                         Map<String, BigDecimal> rates) {
+        BigDecimal socialRate = nz(rates.get("SOCIAL"));
+        BigDecimal housingRate = nz(rates.get("HOUSING"));
+        BigDecimal taxRate = nz(rates.get("TAX_RATE"));
         BigDecimal social = nz(base).multiply(socialRate).setScale(2, RoundingMode.HALF_UP);
         BigDecimal housing = nz(base).multiply(housingRate).setScale(2, RoundingMode.HALF_UP);
         BigDecimal taxable = nz(base).add(nz(seniorityPay)).add(nz(bonus)).subtract(social).subtract(housing);
@@ -664,18 +658,6 @@ public class SalaryServiceImpl implements SalaryService {
         return new StatutoryPack(social, housing, tax);
     }
 
-    private BigDecimal ruleRate(String code) {
-        SalaryStatutoryRule rule = statutoryRuleMapper.selectOne(
-                new LambdaQueryWrapper<SalaryStatutoryRule>()
-                        .eq(SalaryStatutoryRule::getRuleCode, code)
-                        .eq(SalaryStatutoryRule::getEnabled, 1)
-                        .last("LIMIT 1"));
-        if (rule == null || rule.getRate() == null) {
-            return BigDecimal.ZERO;
-        }
-        return rule.getRate();
-    }
-
     private record StatutoryPack(BigDecimal social, BigDecimal housing, BigDecimal tax) {}
 
     private Employee requireEmployee(Long employeeId) {
@@ -684,19 +666,6 @@ public class SalaryServiceImpl implements SalaryService {
             throw new BusinessException("员工不存在");
         }
         return employee;
-    }
-
-    private void assertUniqueMonth(Long employeeId, String salaryMonth, Long excludeId) {
-        LambdaQueryWrapper<Salary> wrapper = new LambdaQueryWrapper<Salary>()
-                .eq(Salary::getEmployeeId, employeeId)
-                .eq(Salary::getSalaryMonth, salaryMonth);
-        if (excludeId != null) {
-            wrapper.ne(Salary::getId, excludeId);
-        }
-        Long count = salaryMapper.selectCount(wrapper);
-        if (count != null && count > 0) {
-            throw new BusinessException("该员工该月份已有薪资记录");
-        }
     }
 
     private YearMonth parseMonth(String salaryMonth) {
@@ -753,13 +722,8 @@ public class SalaryServiceImpl implements SalaryService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void requestRecalculate(Long salaryId, String reason) {
-        Salary salary = requireSalary(salaryId);
-        Long pending = salaryAdjustMapper.selectCount(new LambdaQueryWrapper<SalaryAdjust>()
-                .eq(SalaryAdjust::getSalaryId, salaryId)
-                .eq(SalaryAdjust::getStatus, 0));
-        if (pending != null && pending > 0) {
-            throw new BusinessException("已有待审批的调整申请");
-        }
+        Salary salary = lockUnpaidSalary(salaryId);
+        ensureNoPendingAdjustment(salaryId);
         SalaryAdjust adjust = new SalaryAdjust();
         adjust.setSalaryId(salaryId);
         adjust.setReason(reason.trim());
@@ -774,11 +738,8 @@ public class SalaryServiceImpl implements SalaryService {
     @Transactional(rollbackFor = Exception.class)
     public void approveRecalculate(Long salaryId) {
         assertPayrollManager();
+        Salary existing = lockUnpaidSalary(salaryId);
         SalaryAdjust adjust = requirePendingAdjust(salaryId);
-        Salary existing = requireSalary(salaryId);
-        if (existing.getStatus() != null && existing.getStatus() == 1) {
-            throw new BusinessException("已发放薪资不能重算");
-        }
         saveRevision(existing, adjust.getReason());
 
         SalaryGenerateDTO gen = new SalaryGenerateDTO();
@@ -812,6 +773,8 @@ public class SalaryServiceImpl implements SalaryService {
     @Transactional(rollbackFor = Exception.class)
     public void rejectRecalculate(Long salaryId, String reason) {
         assertPayrollManager();
+        // Historical paid salaries can still have a pending request. Allow closing it without recalculation.
+        lockSalary(salaryId);
         SalaryAdjust adjust = requirePendingAdjust(salaryId);
         adjust.setStatus(2);
         adjust.setApproverEmpId(SecurityUtil.getEmployeeId());
@@ -892,27 +855,48 @@ public class SalaryServiceImpl implements SalaryService {
         salaryRevisionMapper.insert(revision);
     }
 
-    private SalaryAdjust requirePendingAdjust(Long salaryId) {
-        SalaryAdjust adjust = salaryAdjustMapper.selectOne(new LambdaQueryWrapper<SalaryAdjust>()
-                .eq(SalaryAdjust::getSalaryId, salaryId)
-                .eq(SalaryAdjust::getStatus, 0)
-                .orderByDesc(SalaryAdjust::getId)
-                .last("LIMIT 1"));
-        if (adjust == null) {
-            throw new BusinessException("没有待审批的调整申请");
-        }
-        return adjust;
-    }
-
-    private Salary requireSalary(Long id) {
+    // All state transitions lock the salary before reading its requests. Locking reads
+    // also see the latest committed status under MySQL REPEATABLE READ.
+    private Salary lockSalary(Long id) {
         if (id == null) {
             throw new BusinessException("编号不能为空");
         }
-        Salary salary = salaryMapper.selectById(id);
+        Salary salary = salaryMapper.selectOne(new LambdaQueryWrapper<Salary>()
+                .eq(Salary::getId, id).last("FOR UPDATE"));
         if (salary == null) {
             throw new BusinessException("薪资记录不存在");
         }
         return salary;
+    }
+
+    private Salary lockUnpaidSalary(Long id) {
+        Salary salary = lockSalary(id);
+        if (!Objects.equals(salary.getStatus(), 0)) {
+            throw new BusinessException("仅待发放薪资可执行此操作");
+        }
+        return salary;
+    }
+
+    private SalaryAdjust pendingAdjustment(Long salaryId) {
+        return salaryAdjustMapper.selectOne(new LambdaQueryWrapper<SalaryAdjust>()
+                .eq(SalaryAdjust::getSalaryId, salaryId)
+                .eq(SalaryAdjust::getStatus, 0)
+                .orderByDesc(SalaryAdjust::getId)
+                .last("LIMIT 1 FOR UPDATE"));
+    }
+
+    private void ensureNoPendingAdjustment(Long salaryId) {
+        if (pendingAdjustment(salaryId) != null) {
+            throw new BusinessException("重算申请待审批，请先完成审批");
+        }
+    }
+
+    private SalaryAdjust requirePendingAdjust(Long salaryId) {
+        SalaryAdjust adjust = pendingAdjustment(salaryId);
+        if (adjust == null) {
+            throw new BusinessException("没有待审批的调整申请");
+        }
+        return adjust;
     }
 
     private boolean isRewardEnabled(String salaryMonth) {

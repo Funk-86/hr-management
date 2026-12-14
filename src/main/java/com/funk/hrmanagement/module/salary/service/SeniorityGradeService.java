@@ -11,5 +11,5 @@ public interface SeniorityGradeService {
     Long create(SeniorityGradeSaveDTO dto);
     void update(Long id, SeniorityGradeSaveDTO dto);
     void delete(Long id);
-    SeniorityGrade matchEnabled(int effectiveYears);
+    List<SeniorityGrade> enabledGrades();
 }

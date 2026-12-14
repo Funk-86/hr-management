@@ -74,7 +74,7 @@ Write-Host ("backend=" + $DoBackend + " frontend=" + $DoFrontend)
 
 if ($DoBackend) {
     Write-Host ">>> Maven package" -ForegroundColor Cyan
-    $mvnArgs = @("-DskipTests=$SkipTests", "package")
+    $mvnArgs = @("-DskipTests=$SkipTests", "clean", "package")
     & mvn @mvnArgs
     if ($LASTEXITCODE -ne 0) { throw "Maven package failed" }
     $Jar = Get-ChildItem (Join-Path $RepoRoot "target\*.jar") |

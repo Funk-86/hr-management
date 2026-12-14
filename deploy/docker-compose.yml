@@ -75,6 +75,7 @@ services:
         -XX:MaxGCPauseMillis=100
         -XX:+ExitOnOutOfMemoryError
       SPRING_PROFILES_ACTIVE: prod
+      HR_BOOTSTRAP_ADMIN_PASSWORD: ${HR_BOOTSTRAP_ADMIN_PASSWORD:-}
       SERVER_PORT: 8080
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-hr_management}?useUnicode=true&characterEncoding=UTF-8&connectionCollation=utf8mb4_unicode_ci&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
       SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-hr_app}
@@ -87,8 +88,7 @@ services:
       ALIYUN_OSS_ENDPOINT: ${ALIYUN_OSS_ENDPOINT:-oss-cn-beijing.aliyuncs.com}
       ALIYUN_OSS_BUCKET: ${ALIYUN_OSS_BUCKET:-funk1}
       ALIYUN_OSS_PUBLIC_DOMAIN: ${ALIYUN_OSS_PUBLIC_DOMAIN:-funk1.oss-cn-beijing.aliyuncs.com}
-      SPRING_FLYWAY_BASELINE_ON_MIGRATE: "true"
-      SPRING_FLYWAY_BASELINE_VERSION: "0"
+      SPRING_FLYWAY_BASELINE_ON_MIGRATE: "false"
       DEEPSEEK_KEY: ${DEEPSEEK_KEY:-}
       DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}

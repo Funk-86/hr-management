@@ -79,23 +79,29 @@ public class InterviewMediaStorage {
     }
 
     private void assertMediaMagic(MultipartFile file, String ext) {
-        byte[] head = new byte[16];
-        int n;
         try (InputStream in = file.getInputStream()) {
-            n = in.read(head);
+            boolean expectsWebm = ".webm".equals(ext) || ".mkv".equals(ext);
+            if (expectsWebm != ".webm".equals(detectVideoFormat(in))) {
+                throw new BusinessException("录像内容与扩展名不符");
+            }
         } catch (IOException e) {
             throw new BusinessException("无法读取录像文件");
         }
-        if (n < 8) {
+    }
+
+    static String detectVideoFormat(InputStream in) throws IOException {
+        byte[] head = in.readNBytes(8);
+        if (head.length < 8) {
             throw new BusinessException("录像文件内容不完整");
         }
-        boolean ebml = (head[0] & 0xFF) == 0x1A && (head[1] & 0xFF) == 0x45
-                && (head[2] & 0xFF) == 0xDF && (head[3] & 0xFF) == 0xA3;
-        boolean ftyp = n >= 8 && head[4] == 'f' && head[5] == 't' && head[6] == 'y' && head[7] == 'p';
-        boolean ok = ".webm".equals(ext) || ".mkv".equals(ext) ? ebml : ftyp;
-        if (!ok) {
-            throw new BusinessException("录像内容与扩展名不符");
+        if ((head[0] & 0xFF) == 0x1A && (head[1] & 0xFF) == 0x45
+                && (head[2] & 0xFF) == 0xDF && (head[3] & 0xFF) == 0xA3) {
+            return ".webm";
         }
+        if (head[4] == 'f' && head[5] == 't' && head[6] == 'y' && head[7] == 'p') {
+            return ".mp4";
+        }
+        throw new BusinessException("录像格式无效");
     }
 
     private String extension(String filename) {

@@ -96,9 +96,9 @@ echo "后端: $INCLUDE_BACKEND  前端: $INCLUDE_FRONTEND"
 if [[ "$INCLUDE_BACKEND" == "true" ]]; then
   echo ">>> Maven package"
   if [[ "$SKIP_TESTS" == "true" ]]; then
-    mvn -DskipTests package
+    mvn -DskipTests clean package
   else
-    mvn package
+    mvn clean package
   fi
   JAR="$(ls -1t "$REPO_ROOT"/target/*.jar 2>/dev/null | grep -vE 'original|sources|javadoc' | head -n1 || true)"
   [[ -n "$JAR" && -f "$JAR" ]] || { echo "未找到 target/*.jar"; exit 1; }

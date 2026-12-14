@@ -13,7 +13,7 @@ RUN if [ -f /prebuilt/app.jar ]; then \
     else \
       echo ">>> Maven package from source"; \
       mvn -B -DskipTests package && \
-      JAR=$(ls target/hr-management-*.jar | head -n1) && \
+      JAR=$(ls target/hrmanagement-*.jar | head -n1) && \
       cp "$JAR" target/hr-management.jar; \
     fi
 

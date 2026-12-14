@@ -57,19 +57,11 @@ public class SeniorityGradeServiceImpl implements SeniorityGradeService {
     }
 
     @Override
-    public SeniorityGrade matchEnabled(int effectiveYears) {
-        List<SeniorityGrade> list = seniorityGradeMapper.selectList(
+    public List<SeniorityGrade> enabledGrades() {
+        return seniorityGradeMapper.selectList(
                 new LambdaQueryWrapper<SeniorityGrade>()
                         .eq(SeniorityGrade::getStatus, 1)
                         .orderByAsc(SeniorityGrade::getMinYears));
-        for (SeniorityGrade g : list) {
-            int min = g.getMinYears() == null ? 0 : g.getMinYears();
-            int max = g.getMaxYears() == null ? Integer.MAX_VALUE : g.getMaxYears();
-            if (effectiveYears >= min && effectiveYears < max) {
-                return g;
-            }
-        }
-        return null;
     }
 
     private void validateRange(SeniorityGradeSaveDTO dto) {

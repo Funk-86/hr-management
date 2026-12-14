@@ -1,6 +1,7 @@
 server {
     listen 80;
     server_name your-domain.com;
+    client_max_body_size 50m;
 
     # 前端静态资源（pnpm build 产物 apps/web-antd/dist）
     root /var/www/hr-management/dist;

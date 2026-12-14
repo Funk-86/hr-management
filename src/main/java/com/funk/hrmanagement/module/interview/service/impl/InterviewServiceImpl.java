@@ -14,6 +14,7 @@ import com.funk.hrmanagement.module.interview.dto.CreateInterviewDTO;
 import com.funk.hrmanagement.module.interview.dto.ProctorEventsDTO;
 import com.funk.hrmanagement.module.interview.entity.*;
 import com.funk.hrmanagement.module.interview.livekit.InterviewMediaStorage;
+import com.funk.hrmanagement.module.interview.livekit.RecordingParts;
 import com.funk.hrmanagement.module.interview.livekit.LiveKitTokenService;
 import com.funk.hrmanagement.module.interview.mapper.*;
 import com.funk.hrmanagement.module.interview.prompt.InterviewAiPrompt;
@@ -44,6 +45,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.UUID;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -83,6 +85,7 @@ public class InterviewServiceImpl implements InterviewService {
     private final InterviewAiPrompt interviewAiPrompt;
     private final LiveKitTokenService liveKitTokenService;
     private final InterviewMediaStorage mediaStorage;
+    private final RecordingParts recordingParts;
     private final ObjectMapper objectMapper;
     private final PlatformTransactionManager transactionManager;
 
@@ -556,21 +559,76 @@ public class InterviewServiceImpl implements InterviewService {
             throw new BusinessException("录像文件不能超过 50MB");
         }
         String path = mediaStorage.saveRecording(id, file);
+        return addRecording(id, path, file.getContentType(), durationSec, null);
+    }
+
+    @Override
+    @Transactional
+    public long uploadPart(Long id, UUID upload, long offset, MultipartFile file) {
+        InterviewSession session = lockCandidateSession(id);
+        if (findUpload(id, upload) != null) {
+            throw new BusinessException("这段录像已保存");
+        }
+        requireUploadWindow(session, upload);
+        return recordingParts.append(id, upload, offset, file);
+    }
+
+    @Override
+    @Transactional
+    public InterviewRecording finishUpload(Long id, UUID upload, long totalBytes, int durationSec) {
+        InterviewSession session = lockCandidateSession(id);
+        InterviewRecording existing = findUpload(id, upload);
+        if (existing != null) {
+            return existing;
+        }
+        requireUploadWindow(session, upload);
+        if (durationSec < 1) {
+            throw new BusinessException("录像时长无效");
+        }
+        String path = recordingParts.publish(id, upload, totalBytes);
+        return addRecording(id, path, path.endsWith(".mp4") ? "video/mp4" : "video/webm",
+                durationSec, "client:" + upload);
+    }
+
+    private InterviewSession lockCandidateSession(Long id) {
+        InterviewSession session = sessionMapper.selectOne(new LambdaQueryWrapper<InterviewSession>()
+                .eq(InterviewSession::getId, id).last("FOR UPDATE"));
+        if (session == null || "CANCELLED".equals(session.getStatus())) {
+            throw new BusinessException("面试不存在或已取消");
+        }
+        JobApplication app = applicationMapper.selectById(session.getApplicationId());
+        if (app == null || !Objects.equals(app.getCandidateUserId(), SecurityUtil.getUserId())) {
+            throw new BusinessException("仅本场候选人可上传录像");
+        }
+        return session;
+    }
+
+    private void requireUploadWindow(InterviewSession session, UUID upload) {
+        // An interviewer may finish while the candidate still has buffered parts.
+        if (("COMPLETED".equals(session.getStatus()) || "DONE".equals(session.getStatus()))
+                && (!recordingParts.started(session.getId(), upload) || session.getEndedAt() == null
+                    || session.getEndedAt().plusHours(24).isBefore(LocalDateTime.now(BEIJING)))) {
+            throw new BusinessException("面试结束后仅可在 24 小时内续传已开始的录像");
+        }
+    }
+
+    private InterviewRecording findUpload(Long id, UUID upload) {
+        return recordingMapper.selectOne(new LambdaQueryWrapper<InterviewRecording>()
+                .eq(InterviewRecording::getSessionId, id).eq(InterviewRecording::getEgressId, "client:" + upload)
+                .last("LIMIT 1"));
+    }
+
+    private InterviewRecording addRecording(Long id, String path, String ct, Integer durationSec, String uploadKey) {
         InterviewRecording rec = new InterviewRecording();
         rec.setSessionId(id);
+        rec.setEgressId(uploadKey);
         rec.setFilePath(path);
-        String ct = file.getContentType();
         if (!StringUtils.hasText(ct) || "application/octet-stream".equalsIgnoreCase(ct)) {
-            if (path.toLowerCase().endsWith(".webm")) {
-                ct = "video/webm";
-            } else if (path.toLowerCase().endsWith(".mp4")) {
-                ct = "video/mp4";
-            }
+            ct = path.endsWith(".webm") ? "video/webm" : "video/mp4";
         }
         rec.setContentType(ct);
         rec.setDurationSec(durationSec);
         rec.setSource("CLIENT");
-        rec.setFileUrl("/interviews/" + id + "/recording/" + "ID" + "/file");
         recordingMapper.insert(rec);
         rec.setFileUrl("/interviews/" + id + "/recording/" + rec.getId() + "/file");
         recordingMapper.updateById(rec);

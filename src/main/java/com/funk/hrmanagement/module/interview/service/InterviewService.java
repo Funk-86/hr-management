@@ -13,6 +13,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.List;
+import java.util.UUID;
 
 public interface InterviewService {
     InterviewSessionVO create(CreateInterviewDTO dto);
@@ -28,6 +29,8 @@ public interface InterviewService {
     InterviewAlert sendAlert(Long id, String content);
     List<InterviewAlert> listAlerts(Long id, Long afterId);
     InterviewRecording uploadRecording(Long id, MultipartFile file, Integer durationSec);
+    long uploadPart(Long id, UUID upload, long offset, MultipartFile file);
+    InterviewRecording finishUpload(Long id, UUID upload, long totalBytes, int durationSec);
     List<InterviewRecording> listRecordings(Long id);
     InterviewRecording getRecordingMeta(Long sessionId, Long recordingId);
     org.springframework.core.io.Resource loadRecordingFile(Long sessionId, Long recordingId);

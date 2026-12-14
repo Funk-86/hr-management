@@ -30,8 +30,16 @@ jobs:
           java-version: '17'
           distribution: temurin
           cache: maven
+      - name: Prepare disposable MySQL schemas
+        env:
+          MYSQL_PWD: "123456"
+        run: |
+          mysql -h 127.0.0.1 -uroot -e "CREATE DATABASE hr_fix_test1 DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE DATABASE hr_payroll_test1 DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
       - name: Run tests
         env:
+          HR_MYSQL_TEST_URL: jdbc:mysql://127.0.0.1:3306/hr_fix_test1?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+          HR_PAYROLL_TEST_URL: jdbc:mysql://127.0.0.1:3306/hr_payroll_test1?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+          HR_MYSQL_TEST_PASSWORD: "123456"
           SPRING_PROFILES_ACTIVE: dev
           SPRING_DATASOURCE_URL: jdbc:mysql://127.0.0.1:3306/hr_management?useUnicode=true&characterEncoding=UTF-8&connectionCollation=utf8mb4_unicode_ci&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
           SPRING_DATASOURCE_USERNAME: root
