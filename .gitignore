@@ -6,6 +6,9 @@ target/
 /docs/
 /data/
 _git_status*.txt
+node_modules/
+__pycache__/
+*.py[cod]
 
 ### STS ###
 .apt_generated
