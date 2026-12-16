@@ -14,6 +14,7 @@ import com.funk.hrmanagement.module.position.service.PositionService;
 import com.funk.hrmanagement.module.position.vo.PositionVO;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -106,6 +107,7 @@ public class PositionServiceImpl implements PositionService {
     }
 
     @Override
+    @Transactional
     public void update(Long id, PositionUpdateDTO dto) {
         if (id == null) {
             throw new BusinessException("编号不能为空");
@@ -117,6 +119,12 @@ public class PositionServiceImpl implements PositionService {
         Position position = positionMapper.selectById(id);
         if (position == null) {
             throw new BusinessException("岗位不存在");
+        }
+        if (!Objects.equals(position.getDeptId(), dto.getDeptId())) {
+            if (!Integer.valueOf(1).equals(department.getStatus())) throw new BusinessException("目标部门已禁用");
+            if (employeeMapper.selectCount(new LambdaQueryWrapper<Employee>().eq(Employee::getPositionId, id)) > 0) {
+                throw new BusinessException("该岗位已关联员工，请先办理员工调岗后再更换岗位所属部门");
+            }
         }
         position.setPositionName(dto.getPositionName());
         position.setDeptId(dto.getDeptId());

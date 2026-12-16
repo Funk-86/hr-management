@@ -37,6 +37,12 @@ public class DepartmentController {
         return Result.success(departmentService.getById(id));
     }
 
+    @GetMapping("/{id}/leader-options")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER')")
+    public Result<List<DepartmentService.LeaderOption>> leaders(@PathVariable Long id) {
+        return Result.success(departmentService.leaderOptions(id));
+    }
+
     @Operation(summary = "新增部门")
     @OperationLog(module = "部门管理", value = "新增部门")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_COMP','HR_ER')")

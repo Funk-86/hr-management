@@ -9,6 +9,7 @@ import com.funk.hrmanagement.common.exception.BusinessException;
 import com.funk.hrmanagement.common.result.PageResult;
 import com.funk.hrmanagement.common.security.LoginUser;
 import com.funk.hrmanagement.common.util.SecurityUtil;
+import com.funk.hrmanagement.common.security.EmployeeDataScope;
 import com.funk.hrmanagement.module.attendance.dto.AttendanceAdvanceQueryDTO;
 import com.funk.hrmanagement.module.attendance.dto.AttendanceAppealCreateDTO;
 import com.funk.hrmanagement.module.attendance.dto.FieldWorkCreateDTO;
@@ -64,6 +65,7 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
     private final FieldWorkRequestMapper fieldWorkRequestMapper;
     private final AttendanceMapper attendanceMapper;
     private final EmployeeMapper employeeMapper;
+    private final EmployeeDataScope employeeDataScope;
     private final CompLeaveBalanceMapper compLeaveBalanceMapper;
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -182,7 +184,8 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
                 vo.setApproveRemark(r.getApproveRemark());
                 fillProgress(WfBizType.OVERTIME, r.getId(), progress,
                         vo::setCurrentNodeLabel, vo::setCurrentAssigneeHint, vo::setActionableByMe);
-                vo.setCancellableByMe(cancellableByMe(r.getEmployeeId()));
+                if (progress.containsKey(r.getId())) vo.setCurrentTaskId(progress.get(r.getId()).getTaskId());
+                vo.setCancellableByMe(Integer.valueOf(0).equals(r.getStatus()) && cancellableByMe(r.getEmployeeId()));
                 return vo;
             }).toList();
         });
@@ -236,10 +239,11 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
     public void cancelOvertime(Long id) {
         OvertimeRequest req = loadPending(overtimeRequestMapper.selectById(id));
         assertOwner(req.getEmployeeId());
-        req.setStatus(3);
-        req.setApproveTime(LocalDateTime.now());
-        overtimeRequestMapper.updateById(req);
         workflowService.cancelFlow(WfBizType.OVERTIME, id);
+        int changed = overtimeRequestMapper.update(null, new LambdaUpdateWrapper<OvertimeRequest>()
+                .eq(OvertimeRequest::getId, id).eq(OvertimeRequest::getStatus, 0)
+                .set(OvertimeRequest::getStatus, 3).set(OvertimeRequest::getApproveTime, LocalDateTime.now()));
+        if (changed != 1) throw new BusinessException("申请已处理");
     }
 
     @Override
@@ -299,7 +303,8 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
                 vo.setApproveRemark(r.getApproveRemark());
                 fillProgress(WfBizType.MAKEUP, r.getId(), progress,
                         vo::setCurrentNodeLabel, vo::setCurrentAssigneeHint, vo::setActionableByMe);
-                vo.setCancellableByMe(cancellableByMe(r.getEmployeeId()));
+                if (progress.containsKey(r.getId())) vo.setCurrentTaskId(progress.get(r.getId()).getTaskId());
+                vo.setCancellableByMe(Integer.valueOf(0).equals(r.getStatus()) && cancellableByMe(r.getEmployeeId()));
                 return vo;
             }).toList();
         });
@@ -321,10 +326,11 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
     public void cancelAppeal(Long id) {
         AttendanceAppeal appeal = loadPending(appealMapper.selectById(id));
         assertOwner(appeal.getEmployeeId());
-        appeal.setStatus(3);
-        appeal.setApproveTime(LocalDateTime.now());
-        appealMapper.updateById(appeal);
         workflowService.cancelFlow(WfBizType.MAKEUP, id);
+        int changed = appealMapper.update(null, new LambdaUpdateWrapper<AttendanceAppeal>()
+                .eq(AttendanceAppeal::getId, id).eq(AttendanceAppeal::getStatus, 0)
+                .set(AttendanceAppeal::getStatus, 3).set(AttendanceAppeal::getApproveTime, LocalDateTime.now()));
+        if (changed != 1) throw new BusinessException("申请已处理");
     }
 
     @Override
@@ -376,7 +382,8 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
                 vo.setApproveRemark(r.getApproveRemark());
                 fillProgress(WfBizType.FIELD, r.getId(), progress,
                         vo::setCurrentNodeLabel, vo::setCurrentAssigneeHint, vo::setActionableByMe);
-                vo.setCancellableByMe(cancellableByMe(r.getEmployeeId()));
+                if (progress.containsKey(r.getId())) vo.setCurrentTaskId(progress.get(r.getId()).getTaskId());
+                vo.setCancellableByMe(Integer.valueOf(0).equals(r.getStatus()) && cancellableByMe(r.getEmployeeId()));
                 return vo;
             }).toList();
         });
@@ -399,10 +406,11 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
     public void cancelFieldWork(Long id) {
         FieldWorkRequest req = loadPending(fieldWorkRequestMapper.selectById(id));
         assertOwner(req.getEmployeeId());
-        req.setStatus(3);
-        req.setApproveTime(LocalDateTime.now());
-        fieldWorkRequestMapper.updateById(req);
         workflowService.cancelFlow(WfBizType.FIELD, id);
+        int changed = fieldWorkRequestMapper.update(null, new LambdaUpdateWrapper<FieldWorkRequest>()
+                .eq(FieldWorkRequest::getId, id).eq(FieldWorkRequest::getStatus, 0)
+                .set(FieldWorkRequest::getStatus, 3).set(FieldWorkRequest::getApproveTime, LocalDateTime.now()));
+        if (changed != 1) throw new BusinessException("申请已处理");
     }
 
     @Override
@@ -410,7 +418,7 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
     public void onOvertimeApproved(Long bizId, String remark) {
         OvertimeRequest req = overtimeRequestMapper.selectById(bizId);
         if (req == null || req.getStatus() == null || req.getStatus() != 0) {
-            return;
+            throw new BusinessException("申请已处理或已撤销");
         }
         fillApprove(req::setApproverId, req::setApproveTime, req::setApproveRemark, req::setStatus, 1, remark);
         int claimed = overtimeRequestMapper.update(null, new LambdaUpdateWrapper<OvertimeRequest>()
@@ -421,7 +429,7 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
                 .set(OvertimeRequest::getApproveTime, req.getApproveTime())
                 .set(OvertimeRequest::getApproveRemark, req.getApproveRemark()));
         if (claimed != 1) {
-            return;
+            throw new BusinessException("申请已处理或已撤销");
         }
         writeOvertimeAttendance(req);
         if ("LEAVE".equalsIgnoreCase(req.getCompensateType()) && req.getHours() != null) {
@@ -456,7 +464,7 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
     public void onOvertimeRejected(Long bizId, String remark) {
         OvertimeRequest req = overtimeRequestMapper.selectById(bizId);
         if (req == null || req.getStatus() == null || req.getStatus() != 0) {
-            return;
+            throw new BusinessException("申请已处理或已撤销");
         }
         fillApprove(req::setApproverId, req::setApproveTime, req::setApproveRemark, req::setStatus, 2, remark);
         overtimeRequestMapper.updateById(req);
@@ -467,7 +475,7 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
     public void onMakeupApproved(Long bizId, String remark) {
         AttendanceAppeal appeal = appealMapper.selectById(bizId);
         if (appeal == null || appeal.getStatus() == null || appeal.getStatus() != 0) {
-            return;
+            throw new BusinessException("申请已处理或已撤销");
         }
         fillApprove(appeal::setApproverId, appeal::setApproveTime, appeal::setApproveRemark, appeal::setStatus, 1, remark);
         appealMapper.updateById(appeal);
@@ -510,7 +518,7 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
     public void onMakeupRejected(Long bizId, String remark) {
         AttendanceAppeal appeal = appealMapper.selectById(bizId);
         if (appeal == null || appeal.getStatus() == null || appeal.getStatus() != 0) {
-            return;
+            throw new BusinessException("申请已处理或已撤销");
         }
         fillApprove(appeal::setApproverId, appeal::setApproveTime, appeal::setApproveRemark, appeal::setStatus, 2, remark);
         appealMapper.updateById(appeal);
@@ -521,7 +529,7 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
     public void onFieldApproved(Long bizId, String remark) {
         FieldWorkRequest req = fieldWorkRequestMapper.selectById(bizId);
         if (req == null || req.getStatus() == null || req.getStatus() != 0) {
-            return;
+            throw new BusinessException("申请已处理或已撤销");
         }
         fillApprove(req::setApproverId, req::setApproveTime, req::setApproveRemark, req::setStatus, 1, remark);
         fieldWorkRequestMapper.updateById(req);
@@ -550,7 +558,7 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
     public void onFieldRejected(Long bizId, String remark) {
         FieldWorkRequest req = fieldWorkRequestMapper.selectById(bizId);
         if (req == null || req.getStatus() == null || req.getStatus() != 0) {
-            return;
+            throw new BusinessException("申请已处理或已撤销");
         }
         fillApprove(req::setApproverId, req::setApproveTime, req::setApproveRemark, req::setStatus, 2, remark);
         fieldWorkRequestMapper.updateById(req);
@@ -664,9 +672,8 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
         if (SecurityUtil.isHrStaff()) {
             return;
         }
-        Long deptId = SecurityUtil.requireDeptId();
         List<Long> empIds = employeeMapper.selectList(
-                new LambdaQueryWrapper<Employee>().eq(Employee::getDeptId, deptId)
+                new LambdaQueryWrapper<Employee>().in(Employee::getDeptId, employeeDataScope.managedDepartments())
         ).stream().map(Employee::getId).toList();
         if (empIds.isEmpty()) {
             wrapper.eq(col, -1L);

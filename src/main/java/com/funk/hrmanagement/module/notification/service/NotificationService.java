@@ -20,6 +20,8 @@ public interface NotificationService {
 
     long unreadCount();
 
+    void resolveWorkflow(Long taskId);
+
     void markRead(Long id);
 
     void markAllRead();

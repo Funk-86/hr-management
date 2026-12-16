@@ -231,6 +231,7 @@ public class LeaveServiceImpl implements LeaveService {
         if (!Objects.equals(leaveRequest.getEmployeeId(), SecurityUtil.requireEmployeeId())) {
             throw new BusinessException("只能撤销本人的请假申请");
         }
+        workflowService.cancelFlow(WfBizType.LEAVE, id);
         int closed = leaveRequestMapper.update(null, new LambdaUpdateWrapper<LeaveRequest>()
                 .eq(LeaveRequest::getId, leaveRequest.getId())
                 .eq(LeaveRequest::getStatus, 0)
@@ -241,7 +242,6 @@ public class LeaveServiceImpl implements LeaveService {
             throw new BusinessException("该申请已处理，无法再次处理");
         }
         releasePending(leaveRequest);
-        workflowService.cancelFlow(WfBizType.LEAVE, id);
     }
 
     @Override
@@ -260,7 +260,7 @@ public class LeaveServiceImpl implements LeaveService {
                 .set(LeaveRequest::getApproveRemark, remark)
                 .set(user != null, LeaveRequest::getApproverId, user != null ? user.getUserId() : null));
         if (claimed != 1) {
-            return;
+            throw new BusinessException("请假单已处理或已撤销");
         }
         movePendingToUsed(leaveRequest);
         upsertLeaveAttendance(leaveRequest);
@@ -282,7 +282,7 @@ public class LeaveServiceImpl implements LeaveService {
                 .set(LeaveRequest::getApproveRemark, remark)
                 .set(user != null, LeaveRequest::getApproverId, user != null ? user.getUserId() : null));
         if (claimed != 1) {
-            return;
+            throw new BusinessException("请假单已处理或已撤销");
         }
         releasePending(leaveRequest);
     }
@@ -316,6 +316,7 @@ public class LeaveServiceImpl implements LeaveService {
                     LeaveRequestVO vo = toLeaveRequestVO(lr, leaveType.get(lr.getLeaveTypeId()), employeeName.get(lr.getEmployeeId()));
                     WfProgressVO p = progress.get(lr.getId());
                     if (p != null) {
+                        vo.setCurrentTaskId(p.getTaskId());
                         vo.setCurrentNodeLabel(p.getNodeLabel());
                         vo.setCurrentAssigneeHint(p.getAssigneeHint());
                         vo.setActionableByMe(Boolean.TRUE.equals(p.getActionableByMe()));
@@ -655,9 +656,8 @@ public class LeaveServiceImpl implements LeaveService {
         if (SecurityUtil.hasRole("EMPLOYEE") && !SecurityUtil.isManagerUp()) {
             return List.of(SecurityUtil.requireEmployeeId());
         }
-        Long deptId = SecurityUtil.requireDeptId();
         return employeeMapper.selectList(
-                new LambdaQueryWrapper<Employee>().eq(Employee::getDeptId, deptId)
+                new LambdaQueryWrapper<Employee>().in(Employee::getDeptId, employeeDataScope.managedDepartments())
         ).stream().map(Employee::getId).toList();
     }
 
@@ -679,9 +679,8 @@ public class LeaveServiceImpl implements LeaveService {
         if (SecurityUtil.isHrStaff()) {
             return;
         }
-        Long deptId = SecurityUtil.requireDeptId();
         List<Long> empIds = employeeMapper.selectList(
-                new LambdaQueryWrapper<Employee>().eq(Employee::getDeptId, deptId)
+                new LambdaQueryWrapper<Employee>().in(Employee::getDeptId, employeeDataScope.managedDepartments())
         ).stream().map(Employee::getId).toList();
         if (empIds.isEmpty()) {
             wrapper.eq(LeaveRequest::getEmployeeId, -1L);
@@ -698,6 +697,8 @@ public class LeaveServiceImpl implements LeaveService {
         leaveRequestVO.setEndTime(leaveRequest.getEndTime());
         leaveRequestVO.setDays(leaveRequest.getDays());
         leaveRequestVO.setStatus(leaveRequest.getStatus());
+        leaveRequestVO.setCancellableByMe(Integer.valueOf(0).equals(leaveRequest.getStatus())
+                && Objects.equals(SecurityUtil.getEmployeeId(), leaveRequest.getEmployeeId()));
         leaveRequestVO.setReason(leaveRequest.getReason());
         leaveRequestVO.setId(leaveRequest.getId());
         return leaveRequestVO;

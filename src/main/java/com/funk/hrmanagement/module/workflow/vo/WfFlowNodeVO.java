@@ -15,6 +15,7 @@ public class WfFlowNodeVO {
     private String assigneeHint;
     private String actionEmpName;
     private String remark;
+    private LocalDateTime activatedAt;
     private LocalDateTime actedAt;
     private LocalDateTime createdAt;
     /** 完成 / 处理中 / 等待 / 异常 */

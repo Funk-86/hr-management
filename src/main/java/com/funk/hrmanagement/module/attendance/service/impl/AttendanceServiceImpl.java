@@ -10,6 +10,7 @@ import com.funk.hrmanagement.common.dto.PageQuery;
 import com.funk.hrmanagement.common.exception.BusinessException;
 import com.funk.hrmanagement.common.result.PageResult;
 import com.funk.hrmanagement.common.util.SecurityUtil;
+import com.funk.hrmanagement.common.security.EmployeeDataScope;
 import com.funk.hrmanagement.config.AttendanceProperties;
 import com.funk.hrmanagement.module.attendance.dto.AttendanceCheckDTO;
 import com.funk.hrmanagement.module.attendance.dto.FaceCheckDTO;
@@ -49,6 +50,7 @@ import java.util.stream.Collectors;
 public class AttendanceServiceImpl implements AttendanceService {
     private final AttendanceProperties attendanceProperties;
     private final EmployeeMapper employeeMapper;
+    private final EmployeeDataScope employeeDataScope;
     private final AttendanceMapper attendanceMapper;
     private final FaceService faceService;
     private final AttendanceOffDayPunchGuard offDayPunchGuard;
@@ -367,9 +369,8 @@ public class AttendanceServiceImpl implements AttendanceService {
             return;
         }
         if (SecurityUtil.hasRole("DEPT_MANAGER") && !SecurityUtil.isHrStaff()) {
-            Long deptId = SecurityUtil.requireDeptId();
             List<Long> empIds = employeeMapper.selectList(
-                    new LambdaQueryWrapper<Employee>().eq(Employee::getDeptId, deptId)
+                    new LambdaQueryWrapper<Employee>().in(Employee::getDeptId, employeeDataScope.managedDepartments())
             ).stream().map(Employee::getId).toList();
             if (empIds.isEmpty()) {
                 wrapper.eq(Attendance::getEmployeeId, -1L);
@@ -394,7 +395,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         }
         if (SecurityUtil.hasRole("DEPT_MANAGER")) {
             Employee emp = employeeMapper.selectById(employeeId);
-            if (emp == null || !Objects.equals(emp.getDeptId(), SecurityUtil.requireDeptId())) {
+            if (emp == null || !employeeDataScope.covers(emp.getDeptId())) {
                 throw new BusinessException("无权查看该考勤记录");
             }
             return;

@@ -27,6 +27,9 @@ class EmployeeDataScopeTest {
     @Mock
     private EmployeeMapper employeeMapper;
 
+    @Mock
+    private com.funk.hrmanagement.module.workflow.service.ManagerResolver managers;
+
     @InjectMocks
     private EmployeeDataScope employeeDataScope;
 

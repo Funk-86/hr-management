@@ -16,5 +16,6 @@ public class DepartmentTreeVO {
     private Long leaderId;
     /** 部门负责人姓名 */
     private String leaderName;
+    private Boolean leaderActive;
     private List<DepartmentTreeVO> children;
 }

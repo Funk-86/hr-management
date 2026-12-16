@@ -47,7 +47,7 @@ public class ContractController {
     }
 
     @PostMapping("/{id}/renew")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_ER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC')")
     @OperationLog(module = "合同", value = "发起续签")
     public Result<Long> renew(@PathVariable Long id, @Valid @RequestBody ContractRenewDTO dto) {
         return Result.success(contractService.startRenew(id, dto));
@@ -60,7 +60,7 @@ public class ContractController {
     }
 
     @PostMapping("/renews/{id}/cancel")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_ER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC')")
     @OperationLog(module = "合同", value = "撤销续签")
     public Result<Void> cancelRenew(@PathVariable Long id) {
         contractService.cancelRenew(id);
@@ -68,7 +68,7 @@ public class ContractController {
     }
 
     @PostMapping("/renews/{id}/effect")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC','HR_ER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_SSC')")
     @OperationLog(module = "合同", value = "续签立即生效")
     public Result<Void> effectRenew(@PathVariable Long id) {
         contractService.effectRenewNow(id);

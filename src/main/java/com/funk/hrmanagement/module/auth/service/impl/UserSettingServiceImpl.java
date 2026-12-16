@@ -251,7 +251,8 @@ public class UserSettingServiceImpl implements UserSettingService {
     }
 
     private static boolean isTodoBiz(String bizType) {
-        return NotificationBizType.TASK_ASSIGN.equals(bizType)
+        return (bizType != null && bizType.startsWith("WF_"))
+                || NotificationBizType.TASK_ASSIGN.equals(bizType)
                 || NotificationBizType.TASK_URGE.equals(bizType)
                 || NotificationBizType.TASK_REJECT.equals(bizType)
                 || NotificationBizType.TASK_OVERDUE.equals(bizType);

@@ -98,7 +98,15 @@ services:
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret}
       LIVEKIT_RECORDING_DIR: ${LIVEKIT_RECORDING_DIR:-/app/data/interview-recordings}
       RECRUIT_RESUME_DIR: ${RECRUIT_RESUME_DIR:-/app/data/recruit-resumes}
+      MAIL_HOST: ${MAIL_HOST:-smtp.163.com}
+      MAIL_PORT: ${MAIL_PORT:-465}
+      MAIL_USERNAME:
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_SSL_ENABLED: ${MAIL_SSL_ENABLED:-true}
+      MAIL_STARTTLS_ENABLED: ${MAIL_STARTTLS_ENABLED:-false}
+      HR_WEB_URL: "${HR_WEB_URL:-}"
+      HR_WORKFLOW_MAIL_ENABLED: ${HR_WORKFLOW_MAIL_ENABLED:-true}
+      HR_WORKFLOW_REMINDER_HOURS: ${HR_WORKFLOW_REMINDER_HOURS:-24}
     volumes:
       - ./data/interview-recordings:/app/data/interview-recordings
       - ./data/recruit-resumes:/app/data/recruit-resumes

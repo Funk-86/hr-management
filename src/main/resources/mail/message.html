@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>{{title}}</title>
+  <style>
+    @media only screen and (max-width:520px) {
+      .gutter{padding:12px 8px!important}
+      .inside{padding:24px 20px!important}
+      .heading{font-size:21px!important}
+      .action{display:block!important;text-align:center!important}
+    }
+  </style>
+</head>
+<body style="margin:0;padding:0;background:#f0f5f8;color:#153449;font-family:'Microsoft YaHei','PingFang SC',Arial,sans-serif">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#f0f5f8">
+    <tr><td align="center" class="gutter" style="padding:36px 15px">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:580px">
+        <tr><td bgcolor="#ffffff" style="border:1px solid #dfe8ec;border-radius:16px">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+            <tr><td class="inside" style="padding:24px 34px;border-bottom:1px solid #e5eef2">
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>
+                <td width="56"><img width="46" height="46" alt="人和云枢" src="cid:hr-logo" style="display:block;border:0"></td>
+                <td style="color:#00436a;font-size:19px;font-weight:bold;line-height:25px;letter-spacing:1px">人和云枢<br>
+                  <span style="color:#637d8c;font-weight:400;font-size:12px;line-height:18px">企业人事协同管理系统</span>
+                </td>
+              </tr></table>
+            </td></tr>
+            <tr><td class="inside" style="padding:32px 34px 36px">
+              <span style="display:inline-block;font-weight:600;font-size:13px;color:{{accent}};background:{{soft}};padding:6px 12px;border-radius:6px">{{label}}</span>
+              <h1 class="heading" style="font-size:24px;font-weight:700;line-height:1.45;color:#102f46;margin:16px 0 18px">{{title}}</h1>
+              <p style="font-size:15px;margin:0 0 10px;line-height:1.8">{{greeting}}</p>
+              <div style="font-size:15px;line-height:1.85;color:#344f60;word-break:break-word">{{body}}</div>
+              {{details}}
+              {{action}}
+            </td></tr>
+            <tr><td bgcolor="#f7fafb" style="padding:18px 26px;text-align:center;font-size:12px;line-height:21px;color:#5b7383;border-top:1px solid #e5eef2;border-radius:0 0 16px 16px">
+              此邮件由人和云枢自动发送，请勿直接回复。<br>如有疑问，请联系公司人力资源部。
+            </td></tr>
+          </table>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>

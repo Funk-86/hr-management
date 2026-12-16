@@ -4,6 +4,7 @@ import lombok.Data;
 
 @Data
 public class WfProgressVO {
+    private Long taskId;
     /** 经理 / 人事 */
     private String nodeCode;
     /** 直属上级 / 人事审批 */

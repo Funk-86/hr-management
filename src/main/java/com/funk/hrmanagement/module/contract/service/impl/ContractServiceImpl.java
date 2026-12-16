@@ -19,6 +19,9 @@ import com.funk.hrmanagement.module.document.entity.EmployeeDocument;
 import com.funk.hrmanagement.module.document.mapper.EmployeeDocumentMapper;
 import com.funk.hrmanagement.module.workflow.constant.WfBizType;
 import com.funk.hrmanagement.module.workflow.service.WorkflowService;
+import com.funk.hrmanagement.module.workflow.service.WorkflowOperations;
+import com.funk.hrmanagement.module.workflow.service.WorkflowEffects;
+import com.funk.hrmanagement.module.workflow.mapper.WfTaskMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -35,6 +38,9 @@ public class ContractServiceImpl implements ContractService {
     private final HrContractMapper contractMapper;
     private final ContractRenewMapper renewMapper;
     private final EmployeeDocumentMapper documentMapper;
+    private final WorkflowEffects effects;
+    private final WorkflowOperations operations;
+    private final WfTaskMapper tasks;
     @Autowired @Lazy private WorkflowService workflowService;
 
     @Override public String bizType() { return WfBizType.CONTRACT_RENEW; }
@@ -104,8 +110,16 @@ public class ContractServiceImpl implements ContractService {
     @Override
     @Transactional
     public Long startRenew(Long contractId, ContractRenewDTO dto) {
-        HrContract c = contractMapper.selectById(contractId);
+        if (!SecurityUtil.isHrSsc()) throw new BusinessException("仅共享服务可发起续签");
+        HrContract c = contractMapper.selectOne(new LambdaQueryWrapper<HrContract>()
+                .eq(HrContract::getId, contractId).last("FOR UPDATE"));
         if (c == null) throw new BusinessException("合同不存在");
+        if (dto.getNewEndDate() == null || (c.getEndDate() != null && !dto.getNewEndDate().isAfter(c.getEndDate()))
+                || dto.getNewEndDate().isBefore(dto.getEffectiveDate() == null ? LocalDate.now() : dto.getEffectiveDate())) {
+            throw new BusinessException("续签日期必须晚于原到期日且不早于生效日");
+        }
+        if (renewMapper.selectCount(new LambdaQueryWrapper<ContractRenew>().eq(ContractRenew::getContractId, contractId)
+                .in(ContractRenew::getStatus, 0, 1)) > 0) throw new BusinessException("该合同已有待处理续签单");
         ContractRenew r = new ContractRenew();
         r.setContractId(contractId);
         r.setEmployeeId(c.getEmployeeId());
@@ -115,26 +129,32 @@ public class ContractServiceImpl implements ContractService {
         r.setRemark(dto.getRemark());
         r.setCreatedAt(LocalDateTime.now());
         renewMapper.insert(r);
-        Long applicant = SecurityUtil.getLoginUserOrNull() != null && SecurityUtil.getLoginUserOrNull().getEmployeeId() != null
-                ? SecurityUtil.getLoginUserOrNull().getEmployeeId() : c.getEmployeeId();
-        workflowService.startTwoLevel(WfBizType.CONTRACT_RENEW, r.getId(), applicant, "HR_SSC");
+        workflowService.startTwoLevel(WfBizType.CONTRACT_RENEW, r.getId(), r.getEmployeeId(), "HR_SSC");
         return r.getId();
     }
 
     @Override
     public List<ContractRenew> listRenews(Long contractId) {
-        return renewMapper.selectList(new LambdaQueryWrapper<ContractRenew>()
+        List<ContractRenew> rows = renewMapper.selectList(new LambdaQueryWrapper<ContractRenew>()
                 .eq(contractId != null, ContractRenew::getContractId, contractId)
                 .orderByDesc(ContractRenew::getCreatedAt));
+        var flows = operations.load(WfBizType.CONTRACT_RENEW, rows.stream().map(ContractRenew::getId).toList());
+        rows.forEach(row -> row.setWorkflow(WorkflowOperations.access("HR_SSC", row.getStatus(),
+                row.getEmployeeId(), flows.get(row.getId()))));
+        return rows;
     }
 
     @Override
     @Transactional
     public void cancelRenew(Long renewId) {
-        ContractRenew r = renewMapper.selectById(renewId);
+        var flow = tasks.lockFlow(WfBizType.CONTRACT_RENEW, renewId);
+        ContractRenew r = lockedRecord(renewId);
         if (r == null) throw new BusinessException("续签单不存在");
         if (r.getStatus() == null || (r.getStatus() != 0 && r.getStatus() != 1)) {
             throw new BusinessException("仅待审批/待生效可撤销");
+        }
+        if (!WorkflowOperations.access("HR_SSC", r.getStatus(), r.getEmployeeId(), flow).cancellableByMe()) {
+            throw new BusinessException("待审单仅发起人可撤回，待生效单需由对应人事办理");
         }
         r.setStatus(3);
         renewMapper.updateById(r);
@@ -144,9 +164,13 @@ public class ContractServiceImpl implements ContractService {
     @Override
     @Transactional
     public void effectRenewNow(Long renewId) {
-        ContractRenew r = renewMapper.selectById(renewId);
+        var flow = tasks.lockFlow(WfBizType.CONTRACT_RENEW, renewId);
+        ContractRenew r = lockedRecord(renewId);
         if (r == null || r.getStatus() == null || r.getStatus() != 1) {
             throw new BusinessException("仅通过待生效可立即生效");
+        }
+        if (!WorkflowOperations.access("HR_SSC", r.getStatus(), r.getEmployeeId(), flow).effectiveByMe()) {
+            throw new BusinessException("仅对应人事可办理生效，且不能办理本人单据");
         }
         effectRenew(r);
     }
@@ -155,9 +179,8 @@ public class ContractServiceImpl implements ContractService {
     @Transactional
     public void onFinalApproved(Long bizId, String remark) {
         ContractRenew r = renewMapper.selectById(bizId);
-        if (r == null || r.getStatus() == null || r.getStatus() != 0) return;
+        if (r == null || r.getStatus() == null || r.getStatus() != 0) throw new BusinessException("申请已处理或已撤销");
         r.setStatus(1);
-        r.setRemark(remark);
         renewMapper.updateById(r);
         if (!r.getEffectiveDate().isAfter(LocalDate.now())) {
             effectRenew(r);
@@ -168,33 +191,31 @@ public class ContractServiceImpl implements ContractService {
     @Transactional
     public void onRejected(Long bizId, String remark) {
         ContractRenew r = renewMapper.selectById(bizId);
-        if (r == null || r.getStatus() == null || r.getStatus() != 0) return;
+        if (r == null || r.getStatus() == null || r.getStatus() != 0) throw new BusinessException("申请已处理或已撤销");
         r.setStatus(2);
-        r.setRemark(remark);
         renewMapper.updateById(r);
     }
 
     @Override
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public int autoEffectRenewDue() {
-        List<ContractRenew> list = renewMapper.selectList(new LambdaQueryWrapper<ContractRenew>()
-                .eq(ContractRenew::getStatus, 1)
-                .le(ContractRenew::getEffectiveDate, LocalDate.now()));
-        int n = 0;
-        for (ContractRenew r : list) {
-            try {
-                effectRenew(r);
-                n++;
-            } catch (Exception e) {
-                log.warn("[合同续签自动生效] id={} 失败: {}", r.getId(), e.toString());
-            }
-        }
-        return n;
+        List<Long> ids = renewMapper.selectList(new LambdaQueryWrapper<ContractRenew>()
+                .select(ContractRenew::getId).eq(ContractRenew::getStatus, 1)
+                .le(ContractRenew::getEffectiveDate, LocalDate.now())).stream().map(ContractRenew::getId).toList();
+        return effects.execute(WfBizType.CONTRACT_RENEW, ids, id -> effectRenew(lockedRecord(id)));
+    }
+
+    private ContractRenew lockedRecord(Long id) {
+        return renewMapper.selectOne(new LambdaQueryWrapper<ContractRenew>()
+                .eq(ContractRenew::getId, id).last("FOR UPDATE"));
     }
 
     private void effectRenew(ContractRenew r) {
+        if (r == null || !Integer.valueOf(1).equals(r.getStatus())) throw new BusinessException("单据已处理");
         HrContract c = contractMapper.selectById(r.getContractId());
         if (c == null) throw new BusinessException("合同不存在");
+        if (c.getEndDate() != null && !r.getNewEndDate().isAfter(c.getEndDate())) {
+            throw new BusinessException("续签到期日必须晚于合同当前到期日");
+        }
         c.setEndDate(r.getNewEndDate());
         c.setStatus("ACTIVE");
         c.setUpdatedAt(LocalDateTime.now());
@@ -208,5 +229,6 @@ public class ContractServiceImpl implements ContractService {
         }
         r.setStatus(4);
         renewMapper.updateById(r);
+        workflowService.effectApplied(WfBizType.CONTRACT_RENEW, r.getId());
     }
 }

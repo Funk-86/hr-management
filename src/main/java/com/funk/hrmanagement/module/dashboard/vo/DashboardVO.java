@@ -32,6 +32,8 @@ public class DashboardVO {
     private Long newHiresThisMonth;
     /** 待审批事项数（请假申请） */
     private Long pendingApprovals;
+    /** 当月待发薪资，仅薪酬管理角色可见。 */
+    private Long pendingSalaryCount;
     /** 部门人数分布：key=部门名称, value=人数 */
     private Map<String, Long> departmentDistribution;
     /** 当前用户所在部门在职人数（工作台「团队」） */

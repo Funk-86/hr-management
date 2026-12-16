@@ -22,9 +22,7 @@ import com.funk.hrmanagement.module.salary.entity.Salary;
 import com.funk.hrmanagement.module.salary.mapper.SalaryMapper;
 import com.funk.hrmanagement.module.task.entity.Task;
 import com.funk.hrmanagement.module.task.mapper.TaskMapper;
-import com.funk.hrmanagement.module.workflow.constant.WfTaskStatus;
-import com.funk.hrmanagement.module.workflow.entity.WfTask;
-import com.funk.hrmanagement.module.workflow.mapper.WfTaskMapper;
+import com.funk.hrmanagement.module.workflow.service.WorkflowService;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -49,7 +47,7 @@ public class DashboardServiceImpl implements DashboardService {
     private final ProjectMapper projectMapper;
     private final TaskMapper taskMapper;
     private final SalaryMapper salaryMapper;
-    private final WfTaskMapper wfTaskMapper;
+    private final WorkflowService workflowService;
 
     @Override
     public DashboardVO getDashboard(DashboardDTO dto) {
@@ -87,6 +85,10 @@ public class DashboardServiceImpl implements DashboardService {
         vo.setTotalEmployees(totalEmployees);
         vo.setNewHiresThisMonth(newHiresThisMonth);
         vo.setPendingApprovals(pendingApprovals);
+        if (SecurityUtil.isHrComp()) {
+            vo.setPendingSalaryCount(salaryMapper.selectCount(new LambdaQueryWrapper<Salary>()
+                    .eq(Salary::getSalaryMonth, yearMonthText).eq(Salary::getStatus, 0)));
+        }
         vo.setDepartmentDistribution(buildDepartmentDistribution());
         vo.setProjectCount(projectService.countMyActiveProjects());
 
@@ -294,34 +296,7 @@ public class DashboardServiceImpl implements DashboardService {
 
     /** 当前用户可处理的统一待办数（含请假/加班/异动等） */
     private long countMyPendingWorkflow() {
-        LambdaQueryWrapper<WfTask> qw = new LambdaQueryWrapper<WfTask>()
-                .eq(WfTask::getStatus, WfTaskStatus.PENDING);
-        if (!SecurityUtil.isSuperAdmin()) {
-            Long empId = SecurityUtil.getEmployeeId();
-            List<String> roles = SecurityUtil.getRoles();
-            qw.and(w -> {
-                boolean any = false;
-                if (empId != null) {
-                    w.eq(WfTask::getAssigneeEmpId, empId);
-                    any = true;
-                }
-                if (roles != null && !roles.isEmpty()) {
-                    if (any) {
-                        w.or().in(WfTask::getAssigneeRole, roles);
-                    } else {
-                        w.in(WfTask::getAssigneeRole, roles);
-                    }
-                } else if (!any) {
-                    w.eq(WfTask::getId, -1L);
-                }
-            });
-            // 仅展示当前可操作节点：一级待办，或一级已结束后的二级
-            qw.and(w -> w.eq(WfTask::getNodeSeq, 1)
-                    .or(x -> x.eq(WfTask::getNodeSeq, 2)
-                            .apply("NOT EXISTS (SELECT 1 FROM wf_task t2 WHERE t2.biz_type=wf_task.biz_type AND t2.biz_id=wf_task.biz_id AND t2.node_seq=1 AND t2.status=0)")));
-        }
-        Long count = wfTaskMapper.selectCount(qw);
-        return count == null ? 0L : count;
+        return workflowService.pendingCount();
     }
 
     private void collectDescendantIds(Long deptId, Map<Long, List<Long>> childrenMap, Set<Long> out) {

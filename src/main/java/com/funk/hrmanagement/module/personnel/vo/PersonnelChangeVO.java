@@ -47,4 +47,10 @@ public class PersonnelChangeVO {
     private Boolean cancellableByMe;
     /** 当前登录人是否可审批（待审） */
     private Boolean actionableByMe;
+    private Boolean effectiveByMe;
+    private String currentNodeLabel;
+    private String currentAssigneeHint;
+    private Long currentTaskId;
+    private String effectNote;
+    private Boolean salaryVisible;
 }

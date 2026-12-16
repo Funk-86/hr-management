@@ -1,6 +1,8 @@
 package com.funk.hrmanagement.module.contract.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.funk.hrmanagement.module.workflow.service.WorkflowOperations;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -19,4 +21,6 @@ public class ContractRenew {
     private Integer status;
     private String remark;
     private LocalDateTime createdAt;
+    @TableField(exist = false)
+    private WorkflowOperations.Access workflow;
 }

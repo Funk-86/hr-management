@@ -15,6 +15,12 @@ public class WfTodoVO {
     private String title;
     private String link;
     private String applicantName;
+    private String subjectName;
+    private String assigneeHint;
+    private Boolean actionableByMe;
+    private String effectState;
+    private String effectNote;
+    private LocalDateTime activatedAt;
     private LocalDateTime createdAt;
     private LocalDateTime actedAt;
     private String remark;

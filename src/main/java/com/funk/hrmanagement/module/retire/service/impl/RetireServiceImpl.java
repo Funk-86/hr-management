@@ -21,6 +21,9 @@ import com.funk.hrmanagement.module.retire.mapper.RetireRecordMapper;
 import com.funk.hrmanagement.module.retire.service.RetireService;
 import com.funk.hrmanagement.module.workflow.constant.WfBizType;
 import com.funk.hrmanagement.module.workflow.service.WorkflowService;
+import com.funk.hrmanagement.module.workflow.service.WorkflowOperations;
+import com.funk.hrmanagement.module.workflow.service.WorkflowEffects;
+import com.funk.hrmanagement.module.workflow.mapper.WfTaskMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -41,6 +44,10 @@ public class RetireServiceImpl implements RetireService {
     private final PensionPaymentMapper pensionPaymentMapper;
     private final EmployeeMapper employeeMapper;
     private final UserMapper userMapper;
+    private final com.funk.hrmanagement.module.workflow.service.WorkflowRouting routing;
+    private final WorkflowEffects effects;
+    private final WorkflowOperations operations;
+    private final WfTaskMapper tasks;
     @Autowired @Lazy private WorkflowService workflowService;
     @Autowired(required = false) @Lazy private ChecklistService checklistService;
 
@@ -49,9 +56,13 @@ public class RetireServiceImpl implements RetireService {
 
     @Override
     public List<RetireRecord> list(Long employeeId) {
-        return retireRecordMapper.selectList(new LambdaQueryWrapper<RetireRecord>()
+        List<RetireRecord> rows = retireRecordMapper.selectList(new LambdaQueryWrapper<RetireRecord>()
                 .eq(employeeId != null, RetireRecord::getEmployeeId, employeeId)
                 .orderByDesc(RetireRecord::getCreatedAt, RetireRecord::getId));
+        var flows = operations.load(WfBizType.RETIRE, rows.stream().map(RetireRecord::getId).toList());
+        rows.forEach(row -> row.setWorkflow(WorkflowOperations.access("HR_ER", row.getStatus(),
+                row.getEmployeeId(), flows.get(row.getId()))));
+        return rows;
     }
 
     @Override
@@ -81,9 +92,7 @@ public class RetireServiceImpl implements RetireService {
         r.setCreatedAt(LocalDateTime.now());
         retireRecordMapper.insert(r);
 
-        Long applicant = SecurityUtil.getLoginUserOrNull() != null && SecurityUtil.getLoginUserOrNull().getEmployeeId() != null
-                ? SecurityUtil.getLoginUserOrNull().getEmployeeId() : dto.getEmployeeId();
-        workflowService.startTwoLevel(WfBizType.RETIRE, r.getId(), applicant, "HR_ER");
+        workflowService.startTwoLevel(WfBizType.RETIRE, r.getId(), r.getEmployeeId(), "HR_ER");
         return r.getId();
     }
 
@@ -116,9 +125,8 @@ public class RetireServiceImpl implements RetireService {
     @Transactional
     public void onFinalApproved(Long bizId, String remark) {
         RetireRecord r = retireRecordMapper.selectById(bizId);
-        if (r == null || r.getStatus() == null || r.getStatus() != 0) return;
+        if (r == null || r.getStatus() == null || r.getStatus() != 0) throw new BusinessException("申请已处理或已撤销");
         r.setStatus(1);
-        r.setRemark(remark);
         retireRecordMapper.updateById(r);
         if (!r.getRetireDate().isAfter(LocalDate.now())) {
             effect(r);
@@ -129,18 +137,21 @@ public class RetireServiceImpl implements RetireService {
     @Transactional
     public void onRejected(Long bizId, String remark) {
         RetireRecord r = retireRecordMapper.selectById(bizId);
-        if (r == null || r.getStatus() == null || r.getStatus() != 0) return;
+        if (r == null || r.getStatus() == null || r.getStatus() != 0) throw new BusinessException("申请已处理或已撤销");
         r.setStatus(2);
-        r.setRemark(remark);
         retireRecordMapper.updateById(r);
     }
 
     @Override
     @Transactional
     public void effectNow(Long id) {
-        RetireRecord r = retireRecordMapper.selectById(id);
+        var flow = tasks.lockFlow(WfBizType.RETIRE, id);
+        RetireRecord r = lockedRecord(id);
         if (r == null || r.getStatus() == null || r.getStatus() != 1) {
             throw new BusinessException("仅通过待生效可立即生效");
+        }
+        if (!WorkflowOperations.access("HR_ER", r.getStatus(), r.getEmployeeId(), flow).effectiveByMe()) {
+            throw new BusinessException("仅对应人事可办理生效，且不能办理本人单据");
         }
         effect(r);
     }
@@ -148,10 +159,14 @@ public class RetireServiceImpl implements RetireService {
     @Override
     @Transactional
     public void cancel(Long id) {
-        RetireRecord r = retireRecordMapper.selectById(id);
+        var flow = tasks.lockFlow(WfBizType.RETIRE, id);
+        RetireRecord r = lockedRecord(id);
         if (r == null) throw new BusinessException("退休单不存在");
         if (r.getStatus() == null || (r.getStatus() != 0 && r.getStatus() != 1)) {
             throw new BusinessException("仅待审批/待生效可撤销");
+        }
+        if (!WorkflowOperations.access("HR_ER", r.getStatus(), r.getEmployeeId(), flow).cancellableByMe()) {
+            throw new BusinessException("待审单仅发起人可撤回，待生效单需由对应人事办理");
         }
         r.setStatus(3);
         retireRecordMapper.updateById(r);
@@ -184,24 +199,20 @@ public class RetireServiceImpl implements RetireService {
     }
 
     @Override
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public int autoEffectDue() {
-        List<RetireRecord> list = retireRecordMapper.selectList(new LambdaQueryWrapper<RetireRecord>()
-                .eq(RetireRecord::getStatus, 1)
-                .le(RetireRecord::getRetireDate, LocalDate.now()));
-        int n = 0;
-        for (RetireRecord r : list) {
-            try {
-                effect(r);
-                n++;
-            } catch (Exception e) {
-                log.warn("[退休自动生效] id={} 失败: {}", r.getId(), e.toString());
-            }
-        }
-        return n;
+        List<Long> ids = retireRecordMapper.selectList(new LambdaQueryWrapper<RetireRecord>()
+                .select(RetireRecord::getId).eq(RetireRecord::getStatus, 1)
+                .le(RetireRecord::getRetireDate, LocalDate.now())).stream().map(RetireRecord::getId).toList();
+        return effects.execute(WfBizType.RETIRE, ids, id -> effect(lockedRecord(id)));
+    }
+
+    private RetireRecord lockedRecord(Long id) {
+        return retireRecordMapper.selectOne(new LambdaQueryWrapper<RetireRecord>()
+                .eq(RetireRecord::getId, id).last("FOR UPDATE"));
     }
 
     private void effect(RetireRecord r) {
+        if (r == null || !Integer.valueOf(1).equals(r.getStatus())) throw new BusinessException("单据已处理");
         Employee emp = employeeMapper.selectById(r.getEmployeeId());
         if (emp == null) throw new BusinessException("员工不存在");
         emp.setStatus(4); // 已退休
@@ -223,6 +234,8 @@ public class RetireServiceImpl implements RetireService {
 
         r.setStatus(4);
         retireRecordMapper.updateById(r);
+        routing.employeeChanged(emp);
+        workflowService.effectApplied(WfBizType.RETIRE, r.getId());
     }
 
     @Override

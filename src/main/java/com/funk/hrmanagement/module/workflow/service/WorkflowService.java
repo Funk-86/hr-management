@@ -10,7 +10,10 @@ import java.util.Collection;
 import java.util.Map;
 
 public interface WorkflowService {
-    void startTwoLevel(String bizType, Long bizId, Long applicantEmpId, String hrRole);
+    void startTwoLevel(String bizType, Long bizId, Long subjectEmpId, String hrRole);
+    void approveTask(String bizType, Long bizId, Long taskId, boolean approved, String remark);
+    long pendingCount();
+    void effectApplied(String bizType, Long bizId);
     void approveCurrent(String bizType, Long bizId, boolean approved, String remark);
     void cancelFlow(String bizType, Long bizId);
     PageResult<WfTodoVO> pageTodos(String scope, String bizType, PageQuery page);

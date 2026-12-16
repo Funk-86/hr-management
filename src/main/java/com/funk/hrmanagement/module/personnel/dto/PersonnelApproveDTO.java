@@ -10,5 +10,7 @@ public class PersonnelApproveDTO {
     @NotNull(message = "请选择审批结果")
     private Boolean approved;
 
+    private Long taskId;
+    @jakarta.validation.constraints.Size(max = 255, message = "审批意见不能超过255字")
     private String approveRemark;
 }

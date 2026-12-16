@@ -10,10 +10,14 @@ import com.funk.hrmanagement.common.dto.PageQuery;
 import com.funk.hrmanagement.common.exception.BusinessException;
 import com.funk.hrmanagement.common.result.PageResult;
 import com.funk.hrmanagement.common.security.LoginUser;
+import com.funk.hrmanagement.common.security.EmployeeDataScope;
 import com.funk.hrmanagement.common.util.SecurityUtil;
-import com.funk.hrmanagement.module.auth.mapper.RoleMapper;
-import com.funk.hrmanagement.module.auth.mapper.UserMapper;
-import com.funk.hrmanagement.module.auth.mapper.UserRoleMapper;
+import com.funk.hrmanagement.module.department.mapper.DepartmentMapper;
+import com.funk.hrmanagement.module.position.mapper.PositionMapper;
+import com.funk.hrmanagement.module.workflow.service.ApprovalPolicy;
+import com.funk.hrmanagement.module.workflow.service.WorkflowRouting;
+import com.funk.hrmanagement.module.workflow.service.WorkflowNotifications;
+import com.funk.hrmanagement.module.workflow.service.WorkflowNotifications.Event;
 import com.funk.hrmanagement.module.employee.entity.Employee;
 import com.funk.hrmanagement.module.employee.mapper.EmployeeMapper;
 import com.funk.hrmanagement.module.workflow.constant.WfTaskStatus;
@@ -70,9 +74,12 @@ public class WorkflowServiceImpl implements WorkflowService {
     private final WfTaskMapper wfTaskMapper;
     private final ManagerResolver managerResolver;
     private final EmployeeMapper employeeMapper;
-    private final UserMapper userMapper;
-    private final UserRoleMapper userRoleMapper;
-    private final RoleMapper roleMapper;
+    private final DepartmentMapper departmentMapper;
+    private final PositionMapper positionMapper;
+    private final ApprovalPolicy policy;
+    private final EmployeeDataScope dataScope;
+    private final WorkflowRouting routing;
+    private final WorkflowNotifications notifications;
     private final List<WorkflowCallback> callbacks;
     private final LeaveRequestMapper leaveRequestMapper;
     private final LeaveTypeMapper leaveTypeMapper;
@@ -102,189 +109,175 @@ public class WorkflowServiceImpl implements WorkflowService {
                 .orElseThrow(() -> new BusinessException("未注册业务回调: " + bizType));
     }
 
+
     @Override
     @Transactional
-    public void startTwoLevel(String bizType, Long bizId, Long applicantEmpId, String hrRole) {
-        cancelOpenTasks(bizType, bizId);
-        Long managerId = managerResolver.resolveManagerEmployeeId(applicantEmpId);
-        if (managerId != null) {
-            insertTask(bizType, bizId, 1, "MANAGER", managerId, null, WfTaskStatus.PENDING, applicantEmpId);
-            insertTask(bizType, bizId, 2, "HR", null, hrRole, WfTaskStatus.PENDING, applicantEmpId);
-            // 人事节点等待一级审批完成——状态保持待审，但仅一级可操作
+    public void startTwoLevel(String bizType, Long bizId, Long subjectEmpId, String hrRole) {
+        LoginUser user = SecurityUtil.getLoginUser();
+        Long managerId = managerResolver.resolveFor(subjectEmpId, user.getEmployeeId());
+        WfTask first = newTask(bizType, bizId, user, subjectEmpId, 1);
+        first.setAssigneeEmpId(managerId);
+        if (managerId == null) {
+            first.setStatus(WfTaskStatus.SKIPPED);
+            first.setRemark("逐级查找后无可用上级或需回避本人，直接转人事终审");
+            first.setActedAt(LocalDateTime.now());
         } else {
-            insertTask(bizType, bizId, 1, "MANAGER", null, null, WfTaskStatus.SKIPPED, applicantEmpId);
-            insertTask(bizType, bizId, 2, "HR", null, hrRole, WfTaskStatus.PENDING, applicantEmpId);
+            first.setActivatedAt(LocalDateTime.now());
         }
+        WfTask second = newTask(bizType, bizId, user, subjectEmpId, 2);
+        second.setAssigneeRole(hrRole);
+        if (managerId == null) second.setActivatedAt(LocalDateTime.now());
+        wfTaskMapper.insert(first);
+        wfTaskMapper.insert(second);
+        notifications.alert(managerId == null ? second : first, Event.PENDING);
+        notifications.copySubject(first);
     }
 
-    private void insertTask(String bizType, Long bizId, int seq, String code,
-                            Long assigneeEmpId, String assigneeRole, int status, Long applicantEmpId) {
+    private WfTask newTask(String type, Long id, LoginUser user, Long subject, int seq) {
         WfTask t = new WfTask();
-        t.setBizType(bizType);
-        t.setBizId(bizId);
+        t.setBizType(type);
+        t.setBizId(id);
         t.setNodeSeq(seq);
-        t.setNodeCode(code);
-        t.setAssigneeEmpId(assigneeEmpId);
-        t.setAssigneeRole(assigneeRole);
-        t.setApplicantEmpId(applicantEmpId);
-        t.setStatus(status);
+        t.setNodeCode(seq == 1 ? "MANAGER" : "HR");
+        t.setApplicantEmpId(user.getEmployeeId());
+        t.setApplicantUserId(user.getUserId());
+        t.setSubjectEmpId(subject);
+        t.setRouteVersion(1);
+        t.setStatus(WfTaskStatus.PENDING);
         t.setCreatedAt(LocalDateTime.now());
-        if (status == WfTaskStatus.SKIPPED) {
-            t.setRemark("无上级，自动跳过");
-            t.setActedAt(LocalDateTime.now());
-        }
-        wfTaskMapper.insert(t);
+        return t;
     }
 
     @Override
     @Transactional
     public void approveCurrent(String bizType, Long bizId, boolean approved, String remark) {
+        approveTask(bizType, bizId, null, approved, remark);
+    }
+
+    private static WfTask current(List<WfTask> flow) {
+        return flow.stream().filter(t -> t.getStatus() == WfTaskStatus.PENDING && t.getActivatedAt() != null)
+                .findFirst().orElse(null);
+    }
+
+    @Override
+    @Transactional
+    public void approveTask(String bizType, Long bizId, Long taskId, boolean approved, String remark) {
         LoginUser user = SecurityUtil.getLoginUser();
-        Long empId = user.getEmployeeId();
-        WfTask current = findActionableTask(bizType, bizId, user);
-        if (current == null) {
-            throw new BusinessException("当前没有可处理的审批节点");
+        List<WfTask> flow = wfTaskMapper.lockFlow(bizType, bizId);
+        WfTask task = current(flow);
+        if (task == null || (taskId != null && !taskId.equals(task.getId()))) {
+            throw new BusinessException("审批进度已变化，请刷新后重试");
         }
-        int nextStatus = approved ? WfTaskStatus.APPROVED : WfTaskStatus.REJECTED;
+        if (!policy.canAct(task, user)) throw new BusinessException("当前审批节点不属于您或需回避本人");
+        if (!approved && !StringUtils.hasText(remark)) throw new BusinessException("请填写驳回原因");
+        // 假勤等业务表的审批意见列为 VARCHAR(255)，统一入口和旧业务入口采用相同上限。
+        if (remark != null && remark.length() > 255) throw new BusinessException("审批意见不能超过255字");
+        if (task.getNodeSeq() == 1 && !Objects.equals(task.getAssigneeEmpId(),
+                managerResolver.resolveFor(task.getSubjectEmpId(), task.getApplicantEmpId()))) {
+            throw new BusinessException("部门负责人已变化，请同步待办后重试");
+        }
+        if (flow.size() != 2) throw new BusinessException("审批节点缺失，请联系管理员");
+        WorkflowCallback cb = callback(bizType);
+        boolean waitsForEffect = approved && task.getNodeSeq() == 2 && cb.needsEffectStep();
         int claimed = wfTaskMapper.update(null, new LambdaUpdateWrapper<WfTask>()
-                .eq(WfTask::getId, current.getId())
-                .eq(WfTask::getStatus, WfTaskStatus.PENDING)
-                .set(WfTask::getStatus, nextStatus)
-                .set(WfTask::getActionEmpId, empId)
+                .eq(WfTask::getId, task.getId()).eq(WfTask::getStatus, WfTaskStatus.PENDING)
+                .set(WfTask::getStatus, approved ? WfTaskStatus.APPROVED : WfTaskStatus.REJECTED)
+                .set(WfTask::getActionEmpId, user.getEmployeeId())
                 .set(WfTask::getActionUserId, user.getUserId())
                 .set(WfTask::getRemark, remark)
+                .set(waitsForEffect, WfTask::getEffectState, "WAITING")
                 .set(WfTask::getActedAt, LocalDateTime.now()));
-        if (claimed != 1) {
-            throw new BusinessException("该审批节点已处理");
-        }
-        current.setStatus(nextStatus);
+        if (claimed != 1) throw new BusinessException("该审批节点已处理");
+        notifications.close(task);
         if (!approved) {
-            cancelOpenAfter(bizType, bizId, current.getNodeSeq());
-            callback(bizType).onRejected(bizId, remark);
-            return;
-        }
-
-        WfTask next = wfTaskMapper.selectOne(new LambdaQueryWrapper<WfTask>()
-                .eq(WfTask::getBizType, bizType)
-                .eq(WfTask::getBizId, bizId)
-                .eq(WfTask::getNodeSeq, current.getNodeSeq() + 1)
-                .last("LIMIT 1"));
-        if (next != null && Objects.equals(next.getStatus(), WfTaskStatus.PENDING)) {
-            // 等待人事节点
-            return;
-        }
-        // 无下一待审节点则终审完成
-        WorkflowCallback cb = callback(bizType);
-        if (cb.needsEffectStep()) {
-            // 业务在 onFinalApproved 中自行置为已通过待生效
-            cb.onFinalApproved(bizId, remark);
+            cancelRemaining(bizType, bizId);
+            cb.onRejected(bizId, remark);
+            notifications.result(task, Event.REJECTED);
+        } else if (task.getNodeSeq() == 1) {
+            WfTask next = flow.get(1);
+            next.setPreviousUserId(user.getUserId());
+            next.setPreviousEmpId(user.getEmployeeId());
+            routing.activate(next);
         } else {
+            notifications.result(task, Event.APPROVED);
             cb.onFinalApproved(bizId, remark);
         }
     }
 
-    private WfTask findActionableTask(String bizType, Long bizId, LoginUser user) {
-        List<WfTask> pending = wfTaskMapper.selectList(new LambdaQueryWrapper<WfTask>()
-                .eq(WfTask::getBizType, bizType)
-                .eq(WfTask::getBizId, bizId)
-                .eq(WfTask::getStatus, WfTaskStatus.PENDING)
-                .orderByAsc(WfTask::getNodeSeq));
-        if (pending.isEmpty()) {
-            return null;
-        }
-        // 仅最低序号的待审节点可操作
-        WfTask current = pending.get(0);
-        if (SecurityUtil.isSuperAdmin()) {
-            return current;
-        }
-        if ("MANAGER".equals(current.getNodeCode())) {
-            if (user.getEmployeeId() != null && Objects.equals(user.getEmployeeId(), current.getAssigneeEmpId())) {
-                return current;
-            }
-            throw new BusinessException("仅直属上级可审批该节点");
-        }
-        // 人事节点：超管/人事管理员始终可批；否则严格匹配 assignee_role
-        if (SecurityUtil.isHrStaff()) {
-            String need = current.getAssigneeRole();
-            if (SecurityUtil.hasRole("HR_ADMIN")
-                    || !StringUtils.hasText(need)
-                    || SecurityUtil.hasRole(need)) {
-                return current;
-            }
-            throw new BusinessException("当前节点需角色: " + need);
-        }
-        throw new BusinessException("无权审批该节点");
+    private void cancelRemaining(String bizType, Long bizId) {
+        wfTaskMapper.update(null, new LambdaUpdateWrapper<WfTask>().eq(WfTask::getBizType, bizType)
+                .eq(WfTask::getBizId, bizId).eq(WfTask::getStatus, WfTaskStatus.PENDING)
+                .set(WfTask::getStatus, WfTaskStatus.CANCELLED).set(WfTask::getActedAt, LocalDateTime.now()));
     }
 
     @Override
     @Transactional
     public void cancelFlow(String bizType, Long bizId) {
-        cancelOpenTasks(bizType, bizId);
+        List<WfTask> flow = wfTaskMapper.lockFlow(bizType, bizId);
+        if (flow.isEmpty()) return; // 历史单据可能早于工作流
+        WfTask task = current(flow);
+        if (task != null) {
+            cancelRemaining(bizType, bizId);
+            notifications.close(task);
+            notifications.alert(task, Event.CANCELLED);
+        } else {
+            task = flow.get(flow.size() - 1);
+            if (!("WAITING".equals(task.getEffectState()) || "FAILED".equals(task.getEffectState()))) {
+                throw new BusinessException("审批状态已变化，无法撤销");
+            }
+            wfTaskMapper.update(null, new LambdaUpdateWrapper<WfTask>().eq(WfTask::getId, task.getId())
+                    .set(WfTask::getEffectState, "CANCELLED").set(WfTask::getEffectAt, LocalDateTime.now())
+                    .set(WfTask::getEffectNote, null));
+        }
+        notifications.result(task, Event.CANCELLED);
     }
 
-    private void cancelOpenTasks(String bizType, Long bizId) {
-        List<WfTask> list = wfTaskMapper.selectList(new LambdaQueryWrapper<WfTask>()
-                .eq(WfTask::getBizType, bizType)
-                .eq(WfTask::getBizId, bizId)
-                .eq(WfTask::getStatus, WfTaskStatus.PENDING));
-        for (WfTask t : list) {
-            t.setStatus(WfTaskStatus.CANCELLED);
-            t.setActedAt(LocalDateTime.now());
-            wfTaskMapper.updateById(t);
-        }
+    @Override
+    @Transactional
+    public void effectApplied(String bizType, Long bizId) {
+        List<WfTask> flow = wfTaskMapper.lockFlow(bizType, bizId);
+        if (flow.isEmpty()) return;
+        WfTask terminal = flow.get(flow.size() - 1);
+        int changed = wfTaskMapper.update(null, new LambdaUpdateWrapper<WfTask>()
+                .eq(WfTask::getId, terminal.getId()).eq(WfTask::getStatus, WfTaskStatus.APPROVED)
+                .in(WfTask::getEffectState, "WAITING", "FAILED")
+                .set(WfTask::getEffectState, "APPLIED").set(WfTask::getEffectAt, LocalDateTime.now())
+                .set(WfTask::getEffectNote, null));
+        if (changed != 1) throw new BusinessException("审批状态已变化，不能重复生效");
+        notifications.result(terminal, Event.APPLIED);
     }
 
-    private void cancelOpenAfter(String bizType, Long bizId, int afterSeq) {
-        List<WfTask> list = wfTaskMapper.selectList(new LambdaQueryWrapper<WfTask>()
-                .eq(WfTask::getBizType, bizType)
-                .eq(WfTask::getBizId, bizId)
-                .gt(WfTask::getNodeSeq, afterSeq)
-                .eq(WfTask::getStatus, WfTaskStatus.PENDING));
-        for (WfTask t : list) {
-            t.setStatus(WfTaskStatus.CANCELLED);
-            t.setActedAt(LocalDateTime.now());
-            wfTaskMapper.updateById(t);
-        }
+    @Override
+    public long pendingCount() {
+        return wfTaskMapper.selectCount(policy.pending(SecurityUtil.getLoginUser()));
     }
 
     @Override
     public PageResult<WfTodoVO> pageTodos(String scope, String bizType, PageQuery page) {
         LoginUser user = SecurityUtil.getLoginUser();
-        LambdaQueryWrapper<WfTask> qw = new LambdaQueryWrapper<>();
-        if (StringUtils.hasText(bizType)) {
-            qw.eq(WfTask::getBizType, bizType);
-        }
-        String sc = scope == null ? "pending" : scope;
-        if ("pending".equalsIgnoreCase(sc) || "todo".equalsIgnoreCase(sc)) {
-            qw.eq(WfTask::getStatus, WfTaskStatus.PENDING);
-            applyAssigneeFilter(qw, user);
-            // 仅展示各业务最低序号可操作节点——近似条件：待审且
-            // （经理节点或经理已审完）
-            qw.and(w -> w.eq(WfTask::getNodeSeq, 1)
-                    .or(x -> x.eq(WfTask::getNodeSeq, 2)
-                            .apply("NOT EXISTS (SELECT 1 FROM wf_task t2 WHERE t2.biz_type=wf_task.biz_type AND t2.biz_id=wf_task.biz_id AND t2.node_seq=1 AND t2.status=0)")));
-        } else if ("done".equalsIgnoreCase(sc)) {
-            qw.in(WfTask::getStatus, WfTaskStatus.APPROVED, WfTaskStatus.REJECTED);
-            if (!SecurityUtil.isSuperAdmin()) {
-                if (user.getEmployeeId() != null) {
-                    qw.eq(WfTask::getActionEmpId, user.getEmployeeId());
-                } else {
-                    qw.eq(WfTask::getActionUserId, user.getUserId());
-                }
-            }
-        } else if ("mine".equalsIgnoreCase(sc)) {
-            Long empId = user.getEmployeeId();
-            if (empId == null) {
-                qw.apply("1=0");
-            } else {
-                qw.eq(WfTask::getApplicantEmpId, empId);
-            }
-        }
+        LambdaQueryWrapper<WfTask> qw = policy.list(scope == null ? "pending" : scope, user);
+        if (StringUtils.hasText(bizType)) qw.eq(WfTask::getBizType, bizType);
         qw.orderByDesc(WfTask::getCreatedAt, WfTask::getId);
-        IPage<WfTask> iPage = wfTaskMapper.selectPage(new Page<>(page.getPageNum(), page.getPageSize()), qw);
-        Map<String, String> titleMap = titleMap();
-        Map<String, String> linkMap = linkMap();
-        List<WfTodoVO> vos = iPage.getRecords().stream().map(t -> {
+        IPage<WfTask> result = wfTaskMapper.selectPage(new Page<>(page.getPageNum(), page.getPageSize()), qw);
+        List<WfTask> rows = result.getRecords();
+        Set<Long> ids = new java.util.HashSet<>();
+        Set<Long> changes = new java.util.HashSet<>();
+        for (WfTask task : rows) {
+            ids.add(task.getApplicantEmpId());
+            ids.add(task.getSubjectEmpId());
+            ids.add(task.getAssigneeEmpId());
+            if ("PERSONNEL".equals(task.getBizType())) changes.add(task.getBizId());
+        }
+        ids.remove(null);
+        Map<Long, String> names = new HashMap<>();
+        if (!ids.isEmpty()) employeeMapper.selectList(new LambdaQueryWrapper<Employee>()
+                .select(Employee::getId, Employee::getName).in(Employee::getId, ids))
+                .forEach(emp -> names.put(emp.getId(), emp.getName()));
+        Map<Long, Integer> types = new HashMap<>();
+        if (!changes.isEmpty()) personnelChangeMapper.selectList(new LambdaQueryWrapper<PersonnelChange>()
+                .select(PersonnelChange::getId, PersonnelChange::getChangeType).in(PersonnelChange::getId, changes))
+                .forEach(change -> types.put(change.getId(), change.getChangeType()));
+        return PageResult.of(result, rows.stream().map(t -> {
             WfTodoVO vo = new WfTodoVO();
             vo.setTaskId(t.getId());
             vo.setBizType(t.getBizType());
@@ -292,22 +285,25 @@ public class WorkflowServiceImpl implements WorkflowService {
             vo.setNodeSeq(t.getNodeSeq());
             vo.setNodeCode(t.getNodeCode());
             vo.setStatus(t.getStatus());
-            vo.setTitle(titleMap.getOrDefault(t.getBizType(), t.getBizType()) + " #" + t.getBizId());
-            vo.setLink(linkMap.getOrDefault(t.getBizType(), "/hr/todo"));
+            vo.setActionableByMe(policy.canAct(t, user));
+            vo.setAssigneeHint(assigneeHint(t, names));
+            vo.setApplicantName(names.getOrDefault(t.getApplicantEmpId(), "管理员"));
+            vo.setSubjectName(names.get(t.getSubjectEmpId()));
+            vo.setTitle(WorkflowNotifications.businessName(t.getBizType(), types.get(t.getBizId())) + "申请 #" + t.getBizId());
+            vo.setLink(WorkflowNotifications.link(t));
             vo.setCreatedAt(t.getCreatedAt());
+            vo.setActivatedAt(t.getActivatedAt());
             vo.setActedAt(t.getActedAt());
-            vo.setRemark(t.getRemark());
+            boolean salaryMasked = "PERSONNEL".equals(t.getBizType()) && Integer.valueOf(2).equals(types.get(t.getBizId()))
+                    && !ApprovalPolicy.canSeeSalary(t.getSubjectEmpId()) && !policy.participates(List.of(t), user);
+            if (!salaryMasked) {
+                vo.setRemark(t.getRemark());
+                vo.setEffectNote(t.getEffectNote());
+            }
+            vo.setEffectState(t.getEffectState());
             return vo;
-        }).toList();
-        PageResult<WfTodoVO> result = new PageResult<>();
-        result.setRecords(vos);
-        result.setTotal(iPage.getTotal());
-        result.setPageNum(iPage.getCurrent());
-        result.setPageSize(iPage.getSize());
-        result.setPages(iPage.getPages());
-        return result;
+        }).toList());
     }
-
 
     @Override
     public Map<Long, WfProgressVO> describeCurrentBatch(String bizType, Collection<Long> bizIds) {
@@ -319,6 +315,7 @@ public class WorkflowServiceImpl implements WorkflowService {
                 .eq(WfTask::getBizType, bizType)
                 .in(WfTask::getBizId, bizIds)
                 .eq(WfTask::getStatus, WfTaskStatus.PENDING)
+                .isNotNull(WfTask::getActivatedAt)
                 .orderByAsc(WfTask::getBizId)
                 .orderByAsc(WfTask::getNodeSeq));
         Map<Long, WfTask> currentByBiz = new HashMap<>();
@@ -330,7 +327,7 @@ public class WorkflowServiceImpl implements WorkflowService {
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
         Map<Long, String> names = empIds.isEmpty()
-                ? Map.of()
+                ? new HashMap<>()
                 : employeeMapper.selectBatchIds(empIds).stream()
                 .collect(Collectors.toMap(Employee::getId, Employee::getName, (a, b) -> a));
         LoginUser user = SecurityUtil.getLoginUser();
@@ -352,6 +349,12 @@ public class WorkflowServiceImpl implements WorkflowService {
         if (tasks.isEmpty()) {
             throw new BusinessException("未找到审批流程");
         }
+        if (SecurityUtil.hasRole("DEPT_MANAGER") && tasks.get(0).getSubjectEmpId() != null
+                && !policy.participates(tasks, SecurityUtil.getLoginUser())) {
+            dataScope.assertCanView(tasks.get(0).getSubjectEmpId());
+        } else {
+            policy.checkView(tasks, SecurityUtil.getLoginUser());
+        }
         Set<Long> empIds = new java.util.HashSet<>();
         for (WfTask task : tasks) {
             if (task.getAssigneeEmpId() != null) empIds.add(task.getAssigneeEmpId());
@@ -359,14 +362,14 @@ public class WorkflowServiceImpl implements WorkflowService {
             if (task.getApplicantEmpId() != null) empIds.add(task.getApplicantEmpId());
         }
         Map<Long, String> names = empIds.isEmpty()
-                ? Map.of()
+                ? new HashMap<>()
                 : employeeMapper.selectBatchIds(empIds).stream()
                 .collect(Collectors.toMap(Employee::getId, Employee::getName, (a, b) -> a));
 
         Integer currentSeq = null;
         WfTask actionable = null;
         for (WfTask task : tasks) {
-            if (Objects.equals(task.getStatus(), WfTaskStatus.PENDING)) {
+            if (Objects.equals(task.getStatus(), WfTaskStatus.PENDING) && task.getActivatedAt() != null) {
                 currentSeq = task.getNodeSeq();
                 actionable = task;
                 break;
@@ -377,13 +380,28 @@ public class WorkflowServiceImpl implements WorkflowService {
         WfFlowDetailVO detail = new WfFlowDetailVO();
         detail.setBizType(bizType);
         detail.setBizId(bizId);
-        detail.setTitle(titleMap().getOrDefault(bizType, bizType) + " #" + bizId);
+        detail.setTitle(WorkflowNotifications.businessName(bizType, null) + "申请 #" + bizId);
         detail.setApplicantEmpId(tasks.get(0).getApplicantEmpId());
-        detail.setApplicantName(names.get(tasks.get(0).getApplicantEmpId()));
+        WfTask first = tasks.get(0);
+        WfTask last = tasks.get(tasks.size() - 1);
+        detail.setApplicantName(names.getOrDefault(first.getApplicantEmpId(), "管理员"));
+        detail.setEffectState(last.getEffectState());
+        detail.setEffectAt(last.getEffectAt());
+        detail.setEffectNote(last.getEffectNote());
+        detail.setHandovers(wfTaskMapper.handovers(first.getId()));
+        Employee subject = first.getSubjectEmpId() == null ? null : employeeMapper.selectById(first.getSubjectEmpId());
+        if (subject != null) {
+            detail.setSubjectName(subject.getName());
+            var dept = subject.getDeptId() == null ? null : departmentMapper.selectById(subject.getDeptId());
+            var position = subject.getPositionId() == null ? null : positionMapper.selectById(subject.getPositionId());
+            detail.setDepartmentName(dept == null ? null : dept.getDeptName());
+            detail.setPositionName(position == null ? null : position.getPositionName());
+        }
         detail.setCreatedAt(tasks.get(0).getCreatedAt());
-        fillBizContent(detail);
+        boolean salaryMasked = fillBizContent(detail, policy.participates(tasks, user));
+        if (salaryMasked) detail.setEffectNote(null);
         detail.setCurrentNodeSeq(currentSeq);
-        detail.setActionableByMe(actionable != null && canActOn(actionable, user));
+        detail.setActionableByMe(actionable != null && policy.canAct(actionable, user));
 
         List<WfFlowNodeVO> nodes = new ArrayList<>();
         for (WfTask task : tasks) {
@@ -396,8 +414,11 @@ public class WorkflowServiceImpl implements WorkflowService {
             node.setStatusLabel(statusLabel(task.getStatus()));
             node.setAssigneeHint(assigneeHint(task, names));
             node.setActionEmpName(task.getActionEmpId() == null ? null : names.get(task.getActionEmpId()));
-            node.setRemark(task.getRemark());
+            node.setRemark(salaryMasked ? null : task.getRemark());
+            node.setActivatedAt(task.getActivatedAt());
             node.setActedAt(task.getActedAt());
+            if (node.getActionEmpName() == null && task.getActionUserId() != null) node.setActionEmpName("管理员");
+            if (task.getStatus() == 0 && task.getActivatedAt() == null) node.setStatusLabel("等待前序审批");
             node.setCreatedAt(task.getCreatedAt());
             node.setStepStatus(stepStatus(task, currentSeq));
             nodes.add(node);
@@ -409,6 +430,7 @@ public class WorkflowServiceImpl implements WorkflowService {
     private WfProgressVO toProgress(WfTask current, Map<Long, String> names, LoginUser user) {
         WfProgressVO vo = new WfProgressVO();
         vo.setNodeCode(current.getNodeCode());
+        vo.setTaskId(current.getId());
         if ("MANAGER".equals(current.getNodeCode())) {
             vo.setNodeLabel("直属上级");
             String name = current.getAssigneeEmpId() == null ? null : names.get(current.getAssigneeEmpId());
@@ -417,7 +439,7 @@ public class WorkflowServiceImpl implements WorkflowService {
             vo.setNodeLabel("人事审批");
             vo.setAssigneeHint("待" + hrRoleLabel(current.getAssigneeRole()) + "审批");
         }
-        vo.setActionableByMe(canActOn(current, user));
+        vo.setActionableByMe(policy.canAct(current, user));
         return vo;
     }
 
@@ -472,63 +494,17 @@ public class WorkflowServiceImpl implements WorkflowService {
         };
     }
 
-    private boolean canActOn(WfTask current, LoginUser user) {
-        if (user == null) {
-            return false;
-        }
-        if (SecurityUtil.isSuperAdmin()) {
-            return true;
-        }
-        if ("MANAGER".equals(current.getNodeCode())) {
-            return user.getEmployeeId() != null
-                    && Objects.equals(user.getEmployeeId(), current.getAssigneeEmpId());
-        }
-        if (!SecurityUtil.isHrStaff()) {
-            return false;
-        }
-        String need = current.getAssigneeRole();
-        return SecurityUtil.hasRole("HR_ADMIN")
-                || !StringUtils.hasText(need)
-                || SecurityUtil.hasRole(need);
-    }
-
-    private void applyAssigneeFilter(LambdaQueryWrapper<WfTask> qw, LoginUser user) {
-        if (SecurityUtil.isSuperAdmin() || SecurityUtil.hasRole("HR_ADMIN")) {
-            return;
-        }
-        Long empId = user.getEmployeeId();
-        List<String> roles = SecurityUtil.getRoles();
-        qw.and(w -> {
-            boolean any = false;
-            if (empId != null) {
-                w.eq(WfTask::getAssigneeEmpId, empId);
-                any = true;
-            }
-            if (roles != null && !roles.isEmpty()) {
-                if (any) {
-                    w.or().in(WfTask::getAssigneeRole, roles);
-                } else {
-                    w.in(WfTask::getAssigneeRole, roles);
-                }
-                any = true;
-            }
-            if (!any) {
-                w.apply("1=0");
-            }
-        });
-    }
-
-    private void fillBizContent(WfFlowDetailVO detail) {
+    private boolean fillBizContent(WfFlowDetailVO detail, boolean participant) {
         String type = detail.getBizType();
         Long id = detail.getBizId();
         if (type == null || id == null) {
-            return;
+            return false;
         }
         switch (type) {
             case "LEAVE" -> {
                 LeaveRequest row = leaveRequestMapper.selectById(id);
                 if (row == null) {
-                    return;
+                    return false;
                 }
                 String typeName = "";
                 if (row.getLeaveTypeId() != null) {
@@ -545,27 +521,30 @@ public class WorkflowServiceImpl implements WorkflowService {
             case "OVERTIME" -> {
                 OvertimeRequest row = overtimeRequestMapper.selectById(id);
                 if (row == null) {
-                    return;
+                    return false;
                 }
                 detail.setSummary(row.getWorkDate() + " "
                         + (row.getStartTime() == null ? "" : row.getStartTime().toString())
                         + " 至 "
                         + (row.getEndTime() == null ? "" : row.getEndTime().toString())
-                        + (row.getHours() == null ? "" : "，" + row.getHours().stripTrailingZeros().toPlainString() + " 小时"));
+                        + (row.getHours() == null ? "" : "，" + row.getHours().stripTrailingZeros().toPlainString() + " 小时")
+                        + ("LEAVE".equalsIgnoreCase(row.getCompensateType()) ? "，调休" : "，加班费"));
                 detail.setReason(row.getReason());
             }
             case "MAKEUP" -> {
                 AttendanceAppeal row = attendanceAppealMapper.selectById(id);
                 if (row == null) {
-                    return;
+                    return false;
                 }
-                detail.setSummary("补卡日期 " + row.getAttendDate());
+                detail.setSummary("补卡日期 " + row.getAttendDate()
+                        + (row.getCheckIn() == null ? "" : "，上班 " + row.getCheckIn())
+                        + (row.getCheckOut() == null ? "" : "，下班 " + row.getCheckOut()));
                 detail.setReason(row.getReason());
             }
             case "FIELD" -> {
                 FieldWorkRequest row = fieldWorkRequestMapper.selectById(id);
                 if (row == null) {
-                    return;
+                    return false;
                 }
                 detail.setSummary(row.getWorkDate() + (StringUtils.hasText(row.getLocation()) ? "，" + row.getLocation() : ""));
                 detail.setReason(row.getReason());
@@ -573,16 +552,30 @@ public class WorkflowServiceImpl implements WorkflowService {
             case "PERSONNEL" -> {
                 PersonnelChange row = personnelChangeMapper.selectById(id);
                 if (row == null) {
-                    return;
+                    return false;
                 }
-                detail.setSummary(personnelTypeLabel(row.getChangeType())
+                String label = WorkflowNotifications.businessName(type, row.getChangeType());
+                detail.setTitle(label + "申请 #" + id);
+                String details = "";
+                boolean masked = row.getChangeType() == 2 && !participant && !ApprovalPolicy.canSeeSalary(row.getEmployeeId());
+                if (row.getChangeType() == 2) {
+                    details = masked ? "（金额仅对经办人可见）" : "，原底薪 " +
+                            (row.getOldSalary() == null ? "未设定" : row.getOldSalary()) + " → " + row.getNewSalary();
+                } else if (row.getChangeType() == 1 && row.getToPositionId() != null) {
+                    var target = positionMapper.selectById(row.getToPositionId());
+                    var department = departmentMapper.selectById(row.getToDeptId());
+                    details = "，调往 " + (department == null ? "" : department.getDeptName()) + " / "
+                            + (target == null ? "" : target.getPositionName());
+                }
+                detail.setSummary(label + details
                         + (row.getEffectiveDate() == null ? "" : "，生效日 " + row.getEffectiveDate()));
-                detail.setReason(row.getReason());
+                detail.setReason(masked ? "仅经办人可见" : row.getReason());
+                return masked;
             }
             case "CONTRACT_RENEW" -> {
                 ContractRenew row = contractRenewMapper.selectById(id);
                 if (row == null) {
-                    return;
+                    return false;
                 }
                 detail.setSummary("续签至 " + row.getNewEndDate()
                         + (row.getEffectiveDate() == null ? "" : "，生效日 " + row.getEffectiveDate()));
@@ -591,7 +584,7 @@ public class WorkflowServiceImpl implements WorkflowService {
             case "RETIRE" -> {
                 RetireRecord row = retireRecordMapper.selectById(id);
                 if (row == null) {
-                    return;
+                    return false;
                 }
                 detail.setSummary(row.getRetireDate() == null ? "" : "退休日期 " + row.getRetireDate());
                 detail.setReason(row.getReason());
@@ -599,49 +592,13 @@ public class WorkflowServiceImpl implements WorkflowService {
             default -> {
             }
         }
+        return false;
     }
 
     private static String formatRange(LocalDateTime start, LocalDateTime end) {
         String left = start == null ? "-" : start.format(FLOW_TIME);
         String right = end == null ? "-" : end.format(FLOW_TIME);
         return left + " 至 " + right;
-    }
-
-    private static String personnelTypeLabel(Integer type) {
-        if (type == null) {
-            return "人事异动";
-        }
-        return switch (type) {
-            case 1 -> "调岗";
-            case 2 -> "调薪";
-            case 3 -> "离职";
-            case 4 -> "入职完善";
-            default -> "人事异动";
-        };
-    }
-
-    private Map<String, String> titleMap() {
-        Map<String, String> m = new HashMap<>();
-        m.put("LEAVE", "请假审批");
-        m.put("OVERTIME", "加班审批");
-        m.put("MAKEUP", "补卡审批");
-        m.put("FIELD", "外勤审批");
-        m.put("PERSONNEL", "人事异动审批");
-        m.put("CONTRACT_RENEW", "合同续签审批");
-        m.put("RETIRE", "退休办理审批");
-        return m;
-    }
-
-    private Map<String, String> linkMap() {
-        Map<String, String> m = new HashMap<>();
-        m.put("LEAVE", "/hr/leave");
-        m.put("OVERTIME", "/hr/attendance");
-        m.put("MAKEUP", "/hr/attendance");
-        m.put("FIELD", "/hr/attendance");
-        m.put("PERSONNEL", "/hr/personnel");
-        m.put("CONTRACT_RENEW", "/hr/contract");
-        m.put("RETIRE", "/hr/retire");
-        return m;
     }
 
     @Override

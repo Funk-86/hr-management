@@ -7,6 +7,8 @@ import com.funk.hrmanagement.module.department.vo.DepartmentTreeVO;
 import java.util.List;
 
 public interface DepartmentService {
+    record LeaderOption(Long value, String label) {}
+    List<LeaderOption> leaderOptions(Long id);
     void createDepartment(DepartmentCreateDTO dto);
 
     void updateDepartment(Long id,DepartmentUpdateDTO updateDTO);

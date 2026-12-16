@@ -28,6 +28,7 @@ public class AttendanceAppealVO {
     private String currentAssigneeHint;
     /** 当前登录人是否可在本页审批 */
     private Boolean actionableByMe;
+    private Long currentTaskId;
 
     /** 是否本人可撤销 */
     private Boolean cancellableByMe;

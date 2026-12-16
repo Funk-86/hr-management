@@ -34,8 +34,7 @@ public class Employee extends BaseEntity {
     /** 所属部门ID */
     private Long deptId;
 
-    /** 直属上级员工ID */
-    private Long managerEmployeeId;
+    // manager_employee_id 仅保留旧数据，直属上级始终由部门树推导。
 
     /** 岗位ID */
     private Long positionId;

@@ -11,8 +11,6 @@ public class EmployeeUpdateDTO {
     private String name;
     private Long deptId;
     private Long positionId;
-    /** 直属上级员工ID（优先于部门负责人） */
-    private Long managerEmployeeId;
     private Integer gender;
     private Integer employmentType;
     private Integer status;

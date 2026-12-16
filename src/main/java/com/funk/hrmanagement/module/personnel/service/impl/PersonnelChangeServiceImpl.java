@@ -9,6 +9,7 @@ import lombok.extern.slf4j.Slf4j;
 import com.funk.hrmanagement.common.exception.BusinessException;
 import com.funk.hrmanagement.common.result.PageResult;
 import com.funk.hrmanagement.common.util.SecurityUtil;
+import com.funk.hrmanagement.common.security.EmployeeDataScope;
 import com.funk.hrmanagement.module.checklist.service.ChecklistService;
 import com.funk.hrmanagement.module.department.entity.Department;
 import com.funk.hrmanagement.module.department.mapper.DepartmentMapper;
@@ -31,6 +32,14 @@ import com.funk.hrmanagement.module.salary.entity.SalaryBaseDict;
 import com.funk.hrmanagement.module.salary.mapper.SalaryBaseDictMapper;
 import com.funk.hrmanagement.module.workflow.constant.WfBizType;
 import com.funk.hrmanagement.module.workflow.service.WorkflowService;
+import com.funk.hrmanagement.module.workflow.service.WorkflowRouting;
+import com.funk.hrmanagement.module.workflow.service.WorkflowEffects;
+import com.funk.hrmanagement.module.workflow.mapper.WfTaskMapper;
+import com.funk.hrmanagement.module.workflow.entity.WfTask;
+import com.funk.hrmanagement.module.auth.entity.User;
+import com.funk.hrmanagement.module.auth.mapper.UserMapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.funk.hrmanagement.module.workflow.service.ApprovalPolicy;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -43,6 +52,7 @@ import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.HashMap;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -59,12 +69,17 @@ public class PersonnelChangeServiceImpl implements PersonnelChangeService {
 
     private final PersonnelChangeMapper changeMapper;
     private final EmployeeMapper employeeMapper;
+    private final EmployeeDataScope employeeDataScope;
     private final DepartmentMapper departmentMapper;
     private final PositionMapper positionMapper;
     private final SalaryBaseDictMapper salaryBaseDictMapper;
     private final EmployeeDocumentMapper documentMapper;
     private final PositionRoleDictService positionRoleDictService;
     private final EmployeeService employeeService;
+    private final WorkflowRouting routing;
+    private final WorkflowEffects effects;
+    private final WfTaskMapper tasks;
+    private final UserMapper users;
 
     @Autowired
     @Lazy
@@ -111,11 +126,15 @@ public class PersonnelChangeServiceImpl implements PersonnelChangeService {
         if (dto.getChangeType() == null || dto.getChangeType() < 1 || dto.getChangeType() > 4) {
             throw new BusinessException("异动类型无效");
         }
-        Employee emp = employeeMapper.selectById(dto.getEmployeeId());
+        Employee emp = employeeMapper.selectOne(new LambdaQueryWrapper<Employee>()
+                .eq(Employee::getId, dto.getEmployeeId()).last("FOR UPDATE"));
         if (emp == null) {
             throw new BusinessException("员工不存在");
         }
-        assertCanApply(emp);
+        if (!Integer.valueOf(1).equals(emp.getStatus()) && !Integer.valueOf(2).equals(emp.getStatus())) {
+            throw new BusinessException("仅在职或试用员工可以办理人事异动");
+        }
+        assertCanApply(emp, dto.getChangeType());
 
         Long pending = changeMapper.selectCount(
                 new LambdaQueryWrapper<PersonnelChange>()
@@ -175,37 +194,24 @@ public class PersonnelChangeServiceImpl implements PersonnelChangeService {
         } else if (dto.getChangeType() == 3) {
             checklistService.startForEmployee(change.getEmployeeId(), "OFFBOARD", "PERSONNEL", change.getId());
         }
-        String hrRole = switch (dto.getChangeType()) {
-            case 2 -> "HR_COMP";
-            case 4 -> "HR_SSC";
-            default -> "HR_ER";
-        };
         workflowService.startTwoLevel(WfBizType.PERSONNEL, change.getId(),
-                change.getApplicantId() != null ? change.getApplicantId() : change.getEmployeeId(),
-                hrRole);
+                change.getEmployeeId(), ApprovalPolicy.personnelRole(change.getChangeType()));
         return change.getId();
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void approve(Long id, PersonnelApproveDTO dto) {
-        boolean approved = dto.getApproved() == null || Boolean.TRUE.equals(dto.getApproved());
-        workflowService.approveCurrent(WfBizType.PERSONNEL, id, approved, dto.getApproveRemark());
+        workflowService.approveTask(WfBizType.PERSONNEL, id, dto.getTaskId(),
+                Boolean.TRUE.equals(dto.getApproved()), dto.getApproveRemark());
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void cancel(Long id) {
-        PersonnelChange change = requireChange(id);
-        Long myId = SecurityUtil.requireEmployeeId();
-        boolean canCancel = SecurityUtil.isHrStaff()
-                || Objects.equals(change.getApplicantId(), myId);
-        if (!canCancel) {
-            throw new BusinessException("仅申请人或人事可撤销");
-        }
-        if (change.getStatus() == null || (change.getStatus() != 0 && change.getStatus() != 1)) {
-            throw new BusinessException("当前状态不可撤销");
-        }
+        tasks.lockFlow(WfBizType.PERSONNEL, id);
+        PersonnelChange change = lockChange(id);
+        if (!canCancel(change)) throw new BusinessException("仅申请人可撤回待审申请，待生效单由对应人事处理");
         change.setStatus(3);
         changeMapper.updateById(change);
         workflowService.cancelFlow(WfBizType.PERSONNEL, id);
@@ -215,8 +221,8 @@ public class PersonnelChangeServiceImpl implements PersonnelChangeService {
     @Transactional(rollbackFor = Exception.class)
     public void onWorkflowApproved(Long bizId, String remark) {
         PersonnelChange change = requireChange(bizId);
-        if (change.getStatus() == null || change.getStatus() != 0) {
-            return;
+        if (!Integer.valueOf(0).equals(change.getStatus())) {
+            throw new BusinessException("人事单已处理或已撤销");
         }
         change.setStatus(1);
         try {
@@ -239,8 +245,8 @@ public class PersonnelChangeServiceImpl implements PersonnelChangeService {
     @Transactional(rollbackFor = Exception.class)
     public void onWorkflowRejected(Long bizId, String remark) {
         PersonnelChange change = requireChange(bizId);
-        if (change.getStatus() == null || change.getStatus() != 0) {
-            return;
+        if (!Integer.valueOf(0).equals(change.getStatus())) {
+            throw new BusinessException("人事单已处理或已撤销");
         }
         change.setStatus(2);
         try {
@@ -253,42 +259,24 @@ public class PersonnelChangeServiceImpl implements PersonnelChangeService {
     }
 
     @Override
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public int autoEffectDue() {
-        List<PersonnelChange> due = changeMapper.selectList(
-                new LambdaQueryWrapper<PersonnelChange>()
-                        .eq(PersonnelChange::getStatus, 1)
-                        .le(PersonnelChange::getEffectiveDate, LocalDate.now()));
-        int n = 0;
-        for (PersonnelChange change : due) {
-            try {
-                effectInternal(change, true);
-                n++;
-            } catch (Exception e) {
-                log.warn("[人事自动生效] id={} 失败: {}", change.getId(), e.toString());
-            }
-        }
-        return n;
+        List<Long> due = changeMapper.selectList(new LambdaQueryWrapper<PersonnelChange>()
+                .select(PersonnelChange::getId).eq(PersonnelChange::getStatus, 1)
+                .le(PersonnelChange::getEffectiveDate, LocalDate.now())).stream().map(PersonnelChange::getId).toList();
+        return effects.execute(WfBizType.PERSONNEL, due, id -> effectInternal(lockChange(id), true));
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void effect(Long id) {
-        if (!SecurityUtil.isHrStaff() && !SecurityUtil.isManagerUp()) {
-            throw new BusinessException("无权执行生效");
-        }
-        PersonnelChange change = requireChange(id);
-        if (change.getStatus() == null || change.getStatus() != 1) {
-            throw new BusinessException("仅审批通过的单据可生效");
-        }
-        assertCanApprove(change);
+        tasks.lockFlow(WfBizType.PERSONNEL, id);
+        PersonnelChange change = lockChange(id);
+        if (!canEffect(change)) throw new BusinessException("仅负责该类异动的人事可以执行生效");
         effectInternal(change, false);
     }
 
     private void effectInternal(PersonnelChange change, boolean system) {
-        if (change.getStatus() != null && change.getStatus() == 4) {
-            return;
-        }
+        if (!Integer.valueOf(1).equals(change.getStatus())) throw new BusinessException("异动单不在待生效状态");
         Employee emp = employeeMapper.selectById(change.getEmployeeId());
         if (emp == null) {
             throw new BusinessException("员工不存在");
@@ -296,13 +284,14 @@ public class PersonnelChangeServiceImpl implements PersonnelChangeService {
 
         switch (change.getChangeType()) {
             case 1 -> {
+                requireDept(change.getToDeptId());
+                requirePosition(change.getToPositionId(), change.getToDeptId());
                 emp.setDeptId(change.getToDeptId());
                 emp.setPositionId(change.getToPositionId());
                 employeeMapper.updateById(emp);
                 String targetRole = positionRoleDictService.resolveRoleCode(change.getToPositionId());
-                if (StringUtils.hasText(targetRole)) {
-                    employeeService.replaceAssignableRole(emp.getId(), targetRole);
-                }
+                employeeService.replaceAssignableRole(emp.getId(), StringUtils.hasText(targetRole) ? targetRole : "EMPLOYEE");
+                routing.employeeChanged(emp);
             }
             case 2 -> {
                 emp.setBaseSalary(change.getNewSalary());
@@ -312,6 +301,8 @@ public class PersonnelChangeServiceImpl implements PersonnelChangeService {
                 emp.setStatus(3);
                 emp.setLeaveDate(change.getEffectiveDate() != null ? change.getEffectiveDate() : LocalDate.now());
                 employeeMapper.updateById(emp);
+                users.update(null, new LambdaUpdateWrapper<User>().eq(User::getEmployeeId, emp.getId()).set(User::getStatus, 0));
+                routing.employeeChanged(emp);
             }
             case 4 -> {
                 Long contractCount = documentMapper.selectCount(
@@ -349,6 +340,7 @@ public class PersonnelChangeServiceImpl implements PersonnelChangeService {
             change.setEffectiveDate(LocalDate.now());
         }
         changeMapper.updateById(change);
+        workflowService.effectApplied(WfBizType.PERSONNEL, change.getId());
     }
 
     private Set<Long> resolveScopedEmployeeIds() {
@@ -362,7 +354,7 @@ public class PersonnelChangeServiceImpl implements PersonnelChangeService {
             Employee me = employeeMapper.selectById(myId);
             if (me != null && me.getDeptId() != null) {
                 employeeMapper.selectList(
-                                new LambdaQueryWrapper<Employee>().eq(Employee::getDeptId, me.getDeptId()))
+                                new LambdaQueryWrapper<Employee>().in(Employee::getDeptId, employeeDataScope.managedDepartments()))
                         .forEach(e -> ids.add(e.getId()));
             }
         }
@@ -376,32 +368,43 @@ public class PersonnelChangeServiceImpl implements PersonnelChangeService {
         }
     }
 
-    private void assertCanApply(Employee emp) {
-        if (SecurityUtil.isHrStaff()) {
-            return;
-        }
+    private void assertCanApply(Employee emp, Integer changeType) {
         Long myId = SecurityUtil.requireEmployeeId();
-        if (Objects.equals(emp.getId(), myId)) {
+        if (Objects.equals(emp.getId(), myId)) return;
+        if (SecurityUtil.isHrStaff()) {
+            if (!ApprovalPolicy.administers(ApprovalPolicy.personnelRole(changeType))) {
+                throw new BusinessException("仅对应职能的人事可代他人发起这类申请");
+            }
             return;
         }
         if (!SecurityUtil.isManagerUp()) {
             throw new BusinessException("无权发起异动");
         }
         Employee me = employeeMapper.selectById(myId);
-        if (me == null || !Objects.equals(me.getDeptId(), emp.getDeptId())) {
-            throw new BusinessException("只能为本部门员工发起异动");
+        if (me == null || !employeeDataScope.covers(emp.getDeptId())) {
+            throw new BusinessException("只能为管理范围内的员工发起异动");
         }
     }
 
-    private void assertCanApprove(PersonnelChange change) {
-        if (SecurityUtil.isHrStaff()) {
-            return;
+    private boolean canCancel(PersonnelChange c) {
+        if (Integer.valueOf(0).equals(c.getStatus())) {
+            return SecurityUtil.isSuperAdmin()
+                    || (SecurityUtil.getEmployeeId() != null && SecurityUtil.getEmployeeId().equals(c.getApplicantId()));
         }
-        Employee emp = employeeMapper.selectById(change.getEmployeeId());
-        Employee me = employeeMapper.selectById(SecurityUtil.requireEmployeeId());
-        if (emp == null || me == null || !Objects.equals(me.getDeptId(), emp.getDeptId())) {
-            throw new BusinessException("只能审批本部门异动");
-        }
+        return canEffect(c);
+    }
+
+    private boolean canEffect(PersonnelChange c) {
+        return Integer.valueOf(1).equals(c.getStatus())
+                && !Objects.equals(SecurityUtil.getEmployeeId(), c.getEmployeeId())
+                && ApprovalPolicy.administers(ApprovalPolicy.personnelRole(c.getChangeType()));
+    }
+
+    private PersonnelChange lockChange(Long id) {
+        PersonnelChange c = changeMapper.selectOne(new LambdaQueryWrapper<PersonnelChange>()
+                .eq(PersonnelChange::getId, id).last("FOR UPDATE"));
+        if (c == null) throw new BusinessException("异动单不存在");
+        return c;
     }
 
     private PersonnelChange requireChange(Long id) {
@@ -416,17 +419,18 @@ public class PersonnelChangeServiceImpl implements PersonnelChangeService {
     }
 
     private void requireDept(Long deptId) {
-        if (departmentMapper.selectById(deptId) == null) {
-            throw new BusinessException("目标部门不存在");
+        Department department = deptId == null ? null : departmentMapper.selectById(deptId);
+        if (department == null || !Integer.valueOf(1).equals(department.getStatus())) {
+            throw new BusinessException("目标部门不存在或已禁用");
         }
     }
 
     private void requirePosition(Long positionId, Long deptId) {
         Position p = positionMapper.selectById(positionId);
-        if (p == null) {
-            throw new BusinessException("目标岗位不存在");
+        if (p == null || !Integer.valueOf(1).equals(p.getStatus())) {
+            throw new BusinessException("目标岗位不存在或已禁用");
         }
-        if (deptId != null && p.getDeptId() != null && !Objects.equals(p.getDeptId(), deptId)) {
+        if (!Objects.equals(p.getDeptId(), deptId)) {
             throw new BusinessException("目标岗位不属于目标部门");
         }
     }
@@ -527,16 +531,8 @@ public class PersonnelChangeServiceImpl implements PersonnelChangeService {
                 vo.setFromRoleCode(positionRoleMap.get(c.getFromPositionId()));
                 vo.setToRoleCode(positionRoleMap.get(c.getToPositionId()));
             }
-            Long myEmpId = null;
-            try {
-                myEmpId = SecurityUtil.getLoginUserOrNull() != null
-                        ? SecurityUtil.getLoginUserOrNull().getEmployeeId() : null;
-            } catch (Exception ignored) {
-            }
-            boolean pendingOrApproved = c.getStatus() != null && (c.getStatus() == 0 || c.getStatus() == 1);
-            boolean ownerOrHr = SecurityUtil.isHrStaff()
-                    || (myEmpId != null && Objects.equals(c.getApplicantId(), myEmpId));
-            vo.setCancellableByMe(pendingOrApproved && ownerOrHr);
+            vo.setCancellableByMe(canCancel(c));
+            vo.setEffectiveByMe(canEffect(c));
             vo.setActionableByMe(Boolean.FALSE);
             return vo;
         }).toList();
@@ -551,6 +547,33 @@ public class PersonnelChangeServiceImpl implements PersonnelChangeService {
                 WfProgressVO p = progress.get(vo.getId());
                 if (p != null) {
                     vo.setActionableByMe(Boolean.TRUE.equals(p.getActionableByMe()));
+                    vo.setCurrentTaskId(p.getTaskId());
+                    vo.setCurrentNodeLabel(p.getNodeLabel());
+                    vo.setCurrentAssigneeHint(p.getAssigneeHint());
+                }
+            }
+        }
+        List<Long> waiting = vos.stream().filter(v -> Integer.valueOf(1).equals(v.getStatus()))
+                .map(PersonnelChangeVO::getId).toList();
+        Map<Long, String> failures = new HashMap<>();
+        if (!waiting.isEmpty()) {
+            tasks.selectList(new LambdaQueryWrapper<WfTask>().eq(WfTask::getBizType, WfBizType.PERSONNEL)
+                    .in(WfTask::getBizId, waiting).eq(WfTask::getEffectState, "FAILED"))
+                    .forEach(t -> failures.put(t.getBizId(), t.getEffectNote()));
+        }
+        for (PersonnelChangeVO vo : vos) {
+            vo.setEffectNote(failures.get(vo.getId()));
+            boolean visible = ApprovalPolicy.canSeeSalary(vo.getEmployeeId())
+                    || (vo.getChangeType() == 2 && (Boolean.TRUE.equals(vo.getActionableByMe())
+                    || Objects.equals(vo.getApplicantId(), SecurityUtil.getEmployeeId())));
+            vo.setSalaryVisible(visible);
+            if (!visible) {
+                vo.setOldSalary(null);
+                vo.setNewSalary(null);
+                if (vo.getChangeType() == 2) {
+                    vo.setReason(null);
+                    vo.setApproveRemark(null);
+                    vo.setEffectNote(null);
                 }
             }
         }

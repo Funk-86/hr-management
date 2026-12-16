@@ -22,6 +22,8 @@ import com.funk.hrmanagement.module.notification.vo.NotificationVO;
 import com.funk.hrmanagement.module.notification.vo.StreamTicketVO;
 import com.funk.hrmanagement.module.notification.vo.UnreadPushVO;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -79,7 +81,7 @@ public class NotificationServiceImpl implements NotificationService {
                 n.setCreatedBy(senderId);
             }
             notificationMapper.insert(n);
-            pushUnread(userId, toVO(n));
+            pushAfterCommit(userId, toVO(n));
         }
     }
 
@@ -159,6 +161,7 @@ public class NotificationServiceImpl implements NotificationService {
                 .eq(Notification::getId, id)
                 .eq(Notification::getUserId, userId)
                 .set(Notification::getIsRead, 1));
+        pushAfterCommit(userId, null);
     }
 
     @Override
@@ -168,6 +171,7 @@ public class NotificationServiceImpl implements NotificationService {
                 .eq(Notification::getUserId, userId)
                 .eq(Notification::getIsRead, 0)
                 .set(Notification::getIsRead, 1));
+        pushAfterCommit(userId, null);
     }
 
     @Override
@@ -187,6 +191,28 @@ public class NotificationServiceImpl implements NotificationService {
             throw new BusinessException("SSE 连接 ticket 无效或已过期");
         }
         return notificationSseHub.subscribe(userId);
+    }
+
+    @Override
+    public void resolveWorkflow(Long taskId) {
+        List<Notification> pending = notificationMapper.selectList(new LambdaQueryWrapper<Notification>()
+                .eq(Notification::getBizId, taskId).eq(Notification::getIsRead, 0)
+                .in(Notification::getBizType, "WF_PENDING", "WF_REMINDER"));
+        if (pending.isEmpty()) return;
+        notificationMapper.update(null, new LambdaUpdateWrapper<Notification>()
+                .in(Notification::getId, pending.stream().map(Notification::getId).toList())
+                .set(Notification::getIsRead, 1));
+        pending.stream().map(Notification::getUserId).distinct().forEach(id -> pushAfterCommit(id, null));
+    }
+
+    private void pushAfterCommit(Long userId, NotificationVO latest) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            pushUnread(userId, latest);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() { pushUnread(userId, latest); }
+        });
     }
 
     private void pushUnread(Long userId, NotificationVO latest) {

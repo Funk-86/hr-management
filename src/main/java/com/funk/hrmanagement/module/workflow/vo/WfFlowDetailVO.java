@@ -11,6 +11,13 @@ public class WfFlowDetailVO {
     private Long bizId;
     private String title;
     private String applicantName;
+    private String subjectName;
+    private String departmentName;
+    private String positionName;
+    private String effectState;
+    private String effectNote;
+    private LocalDateTime effectAt;
+    private List<String> handovers;
     private Long applicantEmpId;
     private LocalDateTime createdAt;
     /** 申请内容摘要，如请假时间、天数 */

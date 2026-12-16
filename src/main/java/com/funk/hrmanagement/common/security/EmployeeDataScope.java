@@ -8,6 +8,8 @@ import com.funk.hrmanagement.module.employee.mapper.EmployeeMapper;
 import org.springframework.stereotype.Component;
 
 import java.util.Objects;
+import java.util.Set;
+import com.funk.hrmanagement.module.workflow.service.ManagerResolver;
 
 /**
  * 员工数据范围校验：与列表查询 {@code buildListWrapper} 规则一致。
@@ -17,6 +19,17 @@ import java.util.Objects;
 public class EmployeeDataScope {
 
     private final EmployeeMapper employeeMapper;
+    private final ManagerResolver managers;
+
+    public Set<Long> managedDepartments() {
+        return managers.managedDepartments(SecurityUtil.requireDeptId(), SecurityUtil.requireEmployeeId());
+    }
+
+    public boolean covers(Long departmentId) {
+        Long own = SecurityUtil.requireDeptId();
+        return Objects.equals(own, departmentId) || (departmentId != null
+                && SecurityUtil.hasRole("DEPT_MANAGER") && managedDepartments().contains(departmentId));
+    }
 
     /** 查看员工详情/关联数据 */
     public void assertCanView(Long employeeId) {
@@ -32,9 +45,8 @@ public class EmployeeDataScope {
             }
             return;
         }
-        Long deptId = SecurityUtil.requireDeptId();
         Employee emp = employeeMapper.selectById(employeeId);
-        if (emp == null || !Objects.equals(emp.getDeptId(), deptId)) {
+        if (emp == null || !covers(emp.getDeptId())) {
             throw new BusinessException("无权查看该员工信息");
         }
     }

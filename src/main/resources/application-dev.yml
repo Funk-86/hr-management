@@ -95,3 +95,7 @@ livekit:
   api-key: devkey
   api-secret: secret
   recording-dir: ./data/interview-recordings
+
+hr:
+  workflow:
+    web-url: ${HR_WEB_URL:https://localhost:5666}

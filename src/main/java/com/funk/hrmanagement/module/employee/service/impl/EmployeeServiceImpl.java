@@ -12,6 +12,8 @@ import com.funk.hrmanagement.common.file.AvatarService;
 import com.funk.hrmanagement.common.result.PageResult;
 import com.funk.hrmanagement.common.security.EmployeeDataScope;
 import com.funk.hrmanagement.common.util.SecurityUtil;
+import com.funk.hrmanagement.module.workflow.service.ManagerResolver;
+import com.funk.hrmanagement.module.workflow.service.WorkflowRouting;
 import com.funk.hrmanagement.module.auth.entity.Role;
 import com.funk.hrmanagement.module.auth.entity.User;
 import com.funk.hrmanagement.module.auth.entity.UserRole;
@@ -62,6 +64,8 @@ import java.util.stream.Collectors;
 @Service
 public class EmployeeServiceImpl implements EmployeeService {
     private final EmployeeMapper employeeMapper;
+    private final ManagerResolver managers;
+    private final WorkflowRouting routing;
     private final DepartmentMapper departmentMapper;
     private final PositionMapper positionMapper;
     private final UserMapper userMapper;
@@ -87,6 +91,7 @@ public class EmployeeServiceImpl implements EmployeeService {
 
     public EmployeeServiceImpl(
             EmployeeMapper employeeMapper,
+            ManagerResolver managers, WorkflowRouting routing,
             DepartmentMapper departmentMapper,
             PositionMapper positionMapper,
             UserMapper userMapper,
@@ -98,6 +103,8 @@ public class EmployeeServiceImpl implements EmployeeService {
             PositionRoleDictService positionRoleDictService,
             PlatformTransactionManager transactionManager) {
         this.employeeMapper = employeeMapper;
+        this.managers = managers;
+        this.routing = routing;
         this.departmentMapper = departmentMapper;
         this.positionMapper = positionMapper;
         this.userMapper = userMapper;
@@ -144,8 +151,7 @@ public class EmployeeServiceImpl implements EmployeeService {
             Long deptId, Integer status, String keyword, String roleCode) {
         LambdaQueryWrapper<Employee> wrapper = new LambdaQueryWrapper<>();
         if (SecurityUtil.hasRole("DEPT_MANAGER") && !SecurityUtil.isHrStaff()) {
-            Long scopeDeptId = SecurityUtil.requireDeptId();
-            wrapper.eq(Employee::getDeptId, scopeDeptId);
+            wrapper.in(Employee::getDeptId, employeeDataScope.managedDepartments());
         } else if (SecurityUtil.hasRole("EMPLOYEE") && !SecurityUtil.isManagerUp()) {
             Long employeeId = SecurityUtil.requireEmployeeId();
             wrapper.eq(Employee::getId, employeeId);
@@ -208,25 +214,15 @@ public class EmployeeServiceImpl implements EmployeeService {
                         .collect(Collectors.toMap(Position::getId, Position::getPositionName));
         Map<Long, String> roleCodeMap = loadPrimaryRoleCodeMap(employeeIds);
         Map<Long, String> usernameMap = loadUsernameMap(employeeIds);
-        Set<Long> managerIds = list.stream()
-                .map(Employee::getManagerEmployeeId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-        Map<Long, String> managerNameMap = managerIds.isEmpty()
-                ? Map.of()
-                : employeeMapper.selectBatchIds(managerIds).stream()
-                        .collect(Collectors.toMap(Employee::getId, Employee::getName, (a, b) -> a));
-
+        ManagerResolver.Directory directory = managers.directory();
         return list.stream()
                 .map(employee -> {
                     EmployeeVO vo = toVO(employee,
-                            deptNameMap.get(employee.getDeptId()),
-                            positionNameMap.get(employee.getPositionId()));
+                            employee.getDeptId() == null ? null : deptNameMap.get(employee.getDeptId()),
+                            employee.getPositionId() == null ? null : positionNameMap.get(employee.getPositionId()));
                     vo.setRoleCode(roleCodeMap.get(employee.getId()));
                     vo.setUsername(usernameMap.get(employee.getId()));
-                    if (employee.getManagerEmployeeId() != null) {
-                        vo.setManagerName(managerNameMap.get(employee.getManagerEmployeeId()));
-                    }
+                    setManager(vo, directory.manager(employee, null));
                     return vo;
                 })
                 .collect(Collectors.toList());
@@ -340,29 +336,14 @@ public class EmployeeServiceImpl implements EmployeeService {
         Map<Long, String> roleMap = loadPrimaryRoleCodeMap(Set.of(employee.getId()));
         vo.setRoleCode(roleMap.get(employee.getId()));
         vo.setUsername(loadUsernameMap(Set.of(employee.getId())).get(employee.getId()));
-        if (employee.getManagerEmployeeId() != null) {
-            Employee manager = employeeMapper.selectById(employee.getManagerEmployeeId());
-            if (manager != null) {
-                vo.setManagerName(manager.getName());
-            }
-        }
+        setManager(vo, managers.directory().manager(employee, null));
         return vo;
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void insert(EmployeeCreateDTO dto) {
-        Department department = departmentMapper.selectById(dto.getDeptId());
-        if (department == null) {
-            throw new BusinessException("部门不存在");
-        }
-        Position position = positionMapper.selectById(dto.getPositionId());
-        if (position == null) {
-            throw new BusinessException("岗位不存在");
-        }
-        if (!position.getDeptId().equals(dto.getDeptId())) {
-            throw new BusinessException("岗位不属于所选部门");
-        }
+        requireAssignment(dto.getDeptId(), dto.getPositionId());
         Long count = employeeMapper.selectCount(
                 new LambdaQueryWrapper<Employee>().eq(Employee::getEmpNo, dto.getEmpNo())
         );
@@ -379,7 +360,6 @@ public class EmployeeServiceImpl implements EmployeeService {
         if (dto.getPassword() == null || dto.getPassword().isBlank()) {
             throw new BusinessException("密码不能为空");
         }
-        assertManager(null, dto.getManagerEmployeeId());
 
         String roleCode = dto.getRoleCode() != null && !dto.getRoleCode().isBlank()
                 ? dto.getRoleCode().trim()
@@ -439,38 +419,18 @@ public class EmployeeServiceImpl implements EmployeeService {
         employeeDataScope.assertCanManage(id);
         Long deptId = dto.getDeptId() != null ? dto.getDeptId() : employee.getDeptId();
         Long positionId = dto.getPositionId() != null ? dto.getPositionId() : employee.getPositionId();
-        if (dto.getDeptId() != null) {
-            Department department = departmentMapper.selectById(dto.getDeptId());
-            if (department == null) {
-                throw new BusinessException("部门不存在");
-            }
-        }
-        if (dto.getPositionId() != null) {
-            Position position = positionMapper.selectById(dto.getPositionId());
-            if (position == null) {
-                throw new BusinessException("岗位不存在");
-            }
-        }
-        if (dto.getDeptId() != null || dto.getPositionId() != null) {
-            Position position = positionMapper.selectById(positionId);
-            if (position == null) {
-                throw new BusinessException("岗位不存在");
-            }
-            if (!position.getDeptId().equals(deptId)) {
-                throw new BusinessException("岗位不属于所选部门");
-            }
+        if (!Objects.equals(deptId, employee.getDeptId()) || !Objects.equals(positionId, employee.getPositionId())) {
+            requireAssignment(deptId, positionId);
         }
 
         if (dto.getName() != null) employee.setName(dto.getName());
         if (dto.getDeptId() != null) employee.setDeptId(dto.getDeptId());
         if (dto.getPositionId() != null) employee.setPositionId(dto.getPositionId());
-        assertManager(id, dto.getManagerEmployeeId());
-        employee.setManagerEmployeeId(dto.getManagerEmployeeId());
         if (dto.getGender() != null) employee.setGender(dto.getGender());
         if (dto.getEmploymentType() != null) employee.setEmploymentType(dto.getEmploymentType());
         if (dto.getStatus() != null) {
             employee.setStatus(dto.getStatus());
-            if (dto.getStatus() == 3) {
+            if (dto.getStatus() == 3 || dto.getStatus() == 4) {
                 userMapper.update(null, new LambdaUpdateWrapper<User>()
                         .eq(User::getEmployeeId, id)
                         .set(User::getStatus, 0));
@@ -492,9 +452,6 @@ public class EmployeeServiceImpl implements EmployeeService {
             employee.setSeniorityAdjustYears(dto.getSeniorityAdjustYears());
         }
         employeeMapper.updateById(employee);
-        employeeMapper.update(null, new LambdaUpdateWrapper<Employee>()
-                .eq(Employee::getId, id)
-                .set(Employee::getManagerEmployeeId, dto.getManagerEmployeeId()));
 
         if (dto.getPassword() != null && !dto.getPassword().isBlank()) {
             if (!SecurityUtil.isSuperAdmin()) {
@@ -516,6 +473,23 @@ public class EmployeeServiceImpl implements EmployeeService {
 
         if (dto.getRoleCode() != null && !dto.getRoleCode().isBlank()) {
             updateEmployeeRole(id, dto.getRoleCode().trim());
+        }
+        if (dto.getDeptId() != null || dto.getStatus() != null || dto.getRoleCode() != null) {
+            routing.employeeChanged(employee);
+        }
+    }
+
+    private void requireAssignment(Long departmentId, Long positionId) {
+        Department department = departmentId == null ? null : departmentMapper.selectById(departmentId);
+        if (department == null || !Integer.valueOf(1).equals(department.getStatus())) {
+            throw new BusinessException("部门不存在或已禁用");
+        }
+        Position position = positionId == null ? null : positionMapper.selectById(positionId);
+        if (position == null || !Integer.valueOf(1).equals(position.getStatus())) {
+            throw new BusinessException("岗位不存在或已禁用");
+        }
+        if (!Objects.equals(position.getDeptId(), departmentId)) {
+            throw new BusinessException("岗位不属于所选部门");
         }
     }
 
@@ -770,6 +744,7 @@ public class EmployeeServiceImpl implements EmployeeService {
     }
 
     @Override
+    @Transactional
     public void delete(Long id) {
         if (id == null) {
             throw new BusinessException("编号不能为空");
@@ -786,30 +761,18 @@ public class EmployeeServiceImpl implements EmployeeService {
             throw new BusinessException("该员工已关联系统用户，无法删除");
         }
         employeeMapper.deleteById(id);
+        routing.reconcile();
     }
 
-    private void assertManager(Long employeeId, Long managerEmployeeId) {
-        if (managerEmployeeId == null) {
-            return;
-        }
-        if (employeeId != null && employeeId.equals(managerEmployeeId)) {
-            throw new BusinessException("直属上级不能是员工本人");
-        }
-        Employee manager = employeeMapper.selectById(managerEmployeeId);
-        if (manager == null) {
-            throw new BusinessException("直属上级不存在");
-        }
-        Integer status = manager.getStatus();
-        if (status != null && (status == 3 || status == 4)) {
-            throw new BusinessException("直属上级须为在职或试用员工");
-        }
+    private void setManager(EmployeeVO vo, Employee manager) {
+        vo.setManagerEmployeeId(manager == null ? null : manager.getId());
+        vo.setManagerName(manager == null ? null : manager.getName());
     }
 
     private Employee toEntity(EmployeeCreateDTO dto) {
         Employee employee = new Employee();
         employee.setDeptId(dto.getDeptId());
         employee.setPositionId(dto.getPositionId());
-        employee.setManagerEmployeeId(dto.getManagerEmployeeId());
         employee.setName(dto.getName());
         employee.setAvatar(dto.getAvatar());
         employee.setGender(dto.getGender() !=null ? dto.getGender() : 1);
@@ -835,7 +798,6 @@ public class EmployeeServiceImpl implements EmployeeService {
        vo.setGender(employee.getGender());
        vo.setDeptId(employee.getDeptId());
        vo.setPositionId(employee.getPositionId());
-       vo.setManagerEmployeeId(employee.getManagerEmployeeId());
        vo.setHireDate(employee.getHireDate());
        vo.setSeniorityAdjustYears(
                employee.getSeniorityAdjustYears() == null ? 0 : employee.getSeniorityAdjustYears());

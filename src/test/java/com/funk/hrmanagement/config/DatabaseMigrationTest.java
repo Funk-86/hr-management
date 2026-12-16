@@ -45,6 +45,11 @@ class DatabaseMigrationTest {
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("退休单");
         assertThat(db.queryForObject("SELECT COUNT(*) FROM hr_retire_record", Integer.class)).isEqualTo(2);
         db.update("UPDATE hr_retire_record SET status=3 WHERE employee_id=12 AND status=0");
+        db.update("""
+                INSERT INTO wf_task(biz_type,biz_id,node_seq,node_code,assignee_role,status,action_emp_id,action_user_id)
+                VALUES ('RETIRE',1,1,'MANAGER',NULL,1,777,888),('RETIRE',1,2,'HR','HR_COMP',0,NULL,NULL),
+                       ('LEAVE',77,1,'MANAGER',NULL,0,NULL,NULL),('LEAVE',77,2,'HR','HR_COMP',0,NULL,NULL)
+                """);
         var upgrade = Flyway.configure().dataSource(ds);
         new HrMigrationLocations().customize(upgrade);
         upgrade.load().migrate();
@@ -56,6 +61,13 @@ class DatabaseMigrationTest {
         assertThat(db.queryForObject("SELECT COUNT(*) FROM hr_employee", Integer.class)).isEqualTo(4);
         assertThat(db.queryForObject("SELECT manager_employee_id FROM hr_employee WHERE emp_no='20260001'",
                 Long.class)).isNull();
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM wf_task WHERE activated_at IS NOT NULL", Integer.class))
+                .as("每张历史申请只激活当前待审的节点").isEqualTo(2);
+        assertThat(db.queryForObject("""
+                SELECT COUNT(*) FROM wf_task WHERE biz_type='RETIRE' AND node_seq=2 AND assignee_role='HR_ER'
+                  AND activated_at IS NOT NULL AND previous_emp_id=777 AND previous_user_id=888 AND route_version=0
+                """, Integer.class)).isOne();
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM wf_delivery", Integer.class)).isZero();
         var restart = Flyway.configure().dataSource(ds);
         new HrMigrationLocations().customize(restart);
         assertThat(restart.load().migrate().migrationsExecuted).isZero();

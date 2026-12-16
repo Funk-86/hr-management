@@ -16,17 +16,23 @@ spring:
     table: flyway_schema_history
 
   mail:
-    host: smtp.163.com
-    port: 465
-    username: awsl0309@163.com
+    host: ${MAIL_HOST:smtp.163.com}
+    port: ${MAIL_PORT:465}
+    username: ${MAIL_USERNAME:awsl0309@163.com}
     password: ${MAIL_PASSWORD:}
     protocol: smtp
     properties:
       mail:
         smtp:
-          auth: true
+          auth: ${MAIL_AUTH:true}
+          starttls:
+            enable: ${MAIL_STARTTLS_ENABLED:false}
+            required: ${MAIL_STARTTLS_ENABLED:false}
+          connectiontimeout: 5000
+          timeout: 10000
+          writetimeout: 10000
           ssl:
-            enable: true
+            enable: ${MAIL_SSL_ENABLED:true}
 
 server:
   port: ${SERVER_PORT:8080}
@@ -97,3 +103,10 @@ livekit:
   recording-dir: ${LIVEKIT_RECORDING_DIR:./data/interview-recordings}
 recruit:
   resume-dir: ${RECRUIT_RESUME_DIR:./data/recruit-resumes}
+
+hr:
+  workflow:
+    # 浏览器可访问的前端地址。使用哈希路由的部署需要包含末尾的 /#。
+    web-url: ${HR_WEB_URL:}
+    reminder-hours: ${HR_WORKFLOW_REMINDER_HOURS:24}
+    mail-enabled: ${HR_WORKFLOW_MAIL_ENABLED:true}

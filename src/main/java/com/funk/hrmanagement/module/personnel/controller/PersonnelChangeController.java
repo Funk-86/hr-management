@@ -65,7 +65,7 @@ public class PersonnelChangeController {
 
     @Operation(summary = "异动生效")
     @OperationLog(module = "入转调离", value = "异动生效")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_ER')")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN','HR_ADMIN','HR_ER','HR_COMP','HR_SSC')")
     @PostMapping("/{id}/effect")
     public Result<Void> effect(@PathVariable Long id) {
         personnelChangeService.effect(id);
