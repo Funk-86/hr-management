@@ -120,18 +120,12 @@ public class EmployeeServiceImpl implements EmployeeService {
 
         List<Employee> list = iPage.getRecords();
         if (list == null || list.isEmpty()) {
-            return PageResult.empty();
+            return PageResult.of(iPage, List.of());
         }
 
         List<EmployeeVO> vos = toVoList(list);
 
-        PageResult<EmployeeVO> result = new PageResult<>();
-        result.setRecords(vos);
-        result.setTotal(iPage.getTotal());
-        result.setPageNum(iPage.getCurrent());
-        result.setPageSize(iPage.getSize());
-        result.setPages(iPage.getPages());
-        return result;
+        return PageResult.of(iPage, vos);
     }
 
     @Override
@@ -183,7 +177,7 @@ public class EmployeeServiceImpl implements EmployeeService {
                     )
                     """, code);
         }
-        wrapper.orderByDesc(Employee::getCreatedAt);
+        wrapper.orderByDesc(Employee::getCreatedAt).orderByAsc(Employee::getId);
         return wrapper;
     }
 

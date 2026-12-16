@@ -1,6 +1,7 @@
 package com.funk.hrmanagement.common.result;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.funk.hrmanagement.common.dto.PageQuery;
 import lombok.Data;
 
 import java.util.Collections;
@@ -23,8 +24,12 @@ public class PageResult<T> {
     private long pages;
 
     public static <T> PageResult<T> of(IPage<T> page) {
+        return of(page, page.getRecords());
+    }
+
+    public static <T> PageResult<T> of(IPage<?> page, List<T> records) {
         PageResult<T> result = new PageResult<>();
-        result.setRecords(page.getRecords());
+        result.setRecords(records);
         result.setTotal(page.getTotal());
         result.setPageNum(page.getCurrent());
         result.setPageSize(page.getSize());
@@ -32,12 +37,13 @@ public class PageResult<T> {
         return result;
     }
 
-    public static <T> PageResult<T> empty() {
+    /** 查询前已知没有可见记录时，保留调用方请求的分页参数。 */
+    public static <T> PageResult<T> empty(PageQuery query) {
         PageResult<T> result = new PageResult<>();
         result.setRecords(Collections.emptyList());
         result.setTotal(0);
-        result.setPageNum(1);
-        result.setPageSize(10);
+        result.setPageNum(query.getPageNum());
+        result.setPageSize(query.getPageSize());
         result.setPages(0);
         return result;
     }

@@ -178,32 +178,26 @@ public class AttendanceServiceImpl implements AttendanceService {
     public PageResult<AttendanceVO> getAll(PageQuery page) {
         LambdaQueryWrapper<Attendance> wrapper = new LambdaQueryWrapper<>();
         applyDataScope(wrapper);
-        wrapper.orderByDesc(Attendance::getAttendDate);
+        wrapper.orderByDesc(Attendance::getAttendDate).orderByAsc(Attendance::getId);
 
         IPage<Attendance> iPage = attendanceMapper.selectPage(
                 new Page<>(page.getPageNum(), page.getPageSize()), wrapper);
 
         List<Attendance> list = iPage.getRecords();
         if (list == null || list.isEmpty()) {
-            return PageResult.empty();
+            return PageResult.of(iPage, List.of());
         }
 
         List<AttendanceVO> vos = toVoList(list);
 
-        PageResult<AttendanceVO> result = new PageResult<>();
-        result.setRecords(vos);
-        result.setTotal(iPage.getTotal());
-        result.setPageNum(iPage.getCurrent());
-        result.setPageSize(iPage.getSize());
-        result.setPages(iPage.getPages());
-        return result;
+        return PageResult.of(iPage, vos);
     }
 
     @Override
     public List<AttendanceVO> listForExport() {
         LambdaQueryWrapper<Attendance> wrapper = new LambdaQueryWrapper<>();
         applyDataScope(wrapper);
-        wrapper.orderByDesc(Attendance::getAttendDate);
+        wrapper.orderByDesc(Attendance::getAttendDate).orderByAsc(Attendance::getId);
         wrapper.last("LIMIT " + (EXPORT_LIMIT + 1));
         List<Attendance> list = attendanceMapper.selectList(wrapper);
         if (list.size() > EXPORT_LIMIT) {

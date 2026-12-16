@@ -291,14 +291,14 @@ public class LeaveServiceImpl implements LeaveService {
     public PageResult<LeaveRequestVO> getLeaveRequest(PageQuery page) {
         LambdaQueryWrapper<LeaveRequest> wrapper = new LambdaQueryWrapper<>();
         applyRequestScop(wrapper);
-        wrapper.orderByDesc(LeaveRequest::getCreatedAt);
+        wrapper.orderByDesc(LeaveRequest::getCreatedAt, LeaveRequest::getId);
 
         IPage<LeaveRequest> iPage = leaveRequestMapper.selectPage(
                 new Page<>(page.getPageNum(), page.getPageSize()), wrapper);
 
         List<LeaveRequest> leaveRequests = iPage.getRecords();
         if (leaveRequests == null || leaveRequests.isEmpty()) {
-            return PageResult.empty();
+            return PageResult.of(iPage, List.of());
         }
         Set<Long> employeeId = leaveRequests.stream().map(LeaveRequest::getEmployeeId).filter(Objects::nonNull).collect(Collectors.toSet());
         Set<Long> leaveTypeId = leaveRequests.stream().map(LeaveRequest::getLeaveTypeId).filter(Objects::nonNull).collect(Collectors.toSet());
@@ -324,13 +324,7 @@ public class LeaveServiceImpl implements LeaveService {
                 })
                 .collect(Collectors.toList());
 
-        PageResult<LeaveRequestVO> result = new PageResult<>();
-        result.setRecords(vos);
-        result.setTotal(iPage.getTotal());
-        result.setPageNum(iPage.getCurrent());
-        result.setPageSize(iPage.getSize());
-        result.setPages(iPage.getPages());
-        return result;
+        return PageResult.of(iPage, vos);
     }
 
     @Override

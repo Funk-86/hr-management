@@ -158,7 +158,7 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
         applyScope(wrapper, OvertimeRequest::getEmployeeId);
         applyAdvanceFilters(wrapper, query, OvertimeRequest::getStatus,
                 OvertimeRequest::getWorkDate, OvertimeRequest::getWorkDate);
-        wrapper.orderByDesc(OvertimeRequest::getCreatedAt);
+        wrapper.orderByDesc(OvertimeRequest::getCreatedAt, OvertimeRequest::getId);
         IPage<OvertimeRequest> iPage = overtimeRequestMapper.selectPage(
                 new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
         return toPage(iPage, list -> {
@@ -275,7 +275,7 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
         applyScope(wrapper, AttendanceAppeal::getEmployeeId);
         applyAdvanceFilters(wrapper, query, AttendanceAppeal::getStatus,
                 AttendanceAppeal::getAttendDate, AttendanceAppeal::getAttendDate);
-        wrapper.orderByDesc(AttendanceAppeal::getCreatedAt);
+        wrapper.orderByDesc(AttendanceAppeal::getCreatedAt, AttendanceAppeal::getId);
         IPage<AttendanceAppeal> iPage = appealMapper.selectPage(
                 new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
         return toPage(iPage, list -> {
@@ -356,7 +356,7 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
         applyScope(wrapper, FieldWorkRequest::getEmployeeId);
         applyAdvanceFilters(wrapper, query, FieldWorkRequest::getStatus,
                 FieldWorkRequest::getWorkDate, FieldWorkRequest::getWorkDate);
-        wrapper.orderByDesc(FieldWorkRequest::getCreatedAt);
+        wrapper.orderByDesc(FieldWorkRequest::getCreatedAt, FieldWorkRequest::getId);
         IPage<FieldWorkRequest> iPage = fieldWorkRequestMapper.selectPage(
                 new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
         return toPage(iPage, list -> {
@@ -686,14 +686,8 @@ public class AttendanceAdvanceServiceImpl implements AttendanceAdvanceService {
     private <E, V> PageResult<V> toPage(IPage<E> iPage, Function<List<E>, List<V>> mapper) {
         List<E> records = iPage.getRecords();
         if (records == null || records.isEmpty()) {
-            return PageResult.empty();
+            return PageResult.of(iPage, List.of());
         }
-        PageResult<V> result = new PageResult<>();
-        result.setRecords(mapper.apply(records));
-        result.setTotal(iPage.getTotal());
-        result.setPageNum(iPage.getCurrent());
-        result.setPageSize(iPage.getSize());
-        result.setPages(iPage.getPages());
-        return result;
+        return PageResult.of(iPage, mapper.apply(records));
     }
 }

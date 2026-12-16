@@ -68,13 +68,13 @@ public class OperationLogServiceImpl implements OperationLogService {
         if (endTime != null) {
             wrapper.le(OperationLog::getCreatedAt, endTime);
         }
-        wrapper.orderByDesc(OperationLog::getCreatedAt);
+        wrapper.orderByDesc(OperationLog::getCreatedAt, OperationLog::getId);
 
         IPage<OperationLog> iPage = operationLogMapper.selectPage(
                 new Page<>(pageQuery.getPageNum(), pageQuery.getPageSize()), wrapper);
         List<OperationLog> records = iPage.getRecords();
         if (records == null || records.isEmpty()) {
-            return PageResult.empty();
+            return PageResult.of(iPage, List.of());
         }
 
         Map<Long, String> usernameMap = loadUsernameMap(records);
@@ -83,13 +83,7 @@ public class OperationLogServiceImpl implements OperationLogService {
                 .map(log -> toVo(log, usernameMap, false))
                 .toList();
 
-        PageResult<OperationLogVO> result = new PageResult<>();
-        result.setRecords(vos);
-        result.setTotal(iPage.getTotal());
-        result.setPageNum(iPage.getCurrent());
-        result.setPageSize(iPage.getSize());
-        result.setPages(iPage.getPages());
-        return result;
+        return PageResult.of(iPage, vos);
     }
 
     @Override

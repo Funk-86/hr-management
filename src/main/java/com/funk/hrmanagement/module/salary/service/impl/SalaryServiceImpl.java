@@ -96,10 +96,12 @@ public class SalaryServiceImpl implements SalaryService {
     public PageResult<SalaryVO> getSalaryAll(PageQuery page) {
         IPage<Salary> iPage = salaryMapper.selectPage(
                 new Page<>(page.getPageNum(), page.getPageSize()),
-                new LambdaQueryWrapper<Salary>().orderByDesc(Salary::getSalaryMonth));
+                new LambdaQueryWrapper<Salary>()
+                        .orderByDesc(Salary::getSalaryMonth)
+                        .orderByAsc(Salary::getId));
         List<Salary> list = iPage.getRecords();
         if (list == null || list.isEmpty()) {
-            return PageResult.empty();
+            return PageResult.of(iPage, List.of());
         }
 
         Set<Long> employeeIds = list.stream()
@@ -146,13 +148,7 @@ public class SalaryServiceImpl implements SalaryService {
                     pendingSalaryIds.contains(salary.getId()) ? 1 : 0);
         }).collect(Collectors.toList());
 
-        PageResult<SalaryVO> result = new PageResult<>();
-        result.setRecords(vos);
-        result.setTotal(iPage.getTotal());
-        result.setPageNum(iPage.getCurrent());
-        result.setPageSize(iPage.getSize());
-        result.setPages(iPage.getPages());
-        return result;
+        return PageResult.of(iPage, vos);
     }
 
     @Override
@@ -182,7 +178,7 @@ public class SalaryServiceImpl implements SalaryService {
         LambdaQueryWrapper<Salary> wrapper = new LambdaQueryWrapper<Salary>()
                 .eq(Salary::getEmployeeId, employeeId)
                 .eq(Salary::getStatus, 1)
-                .orderByDesc(Salary::getSalaryMonth);
+                .orderByDesc(Salary::getSalaryMonth).orderByAsc(Salary::getId);
         if (StringUtils.hasText(salaryMonth)) {
             wrapper.eq(Salary::getSalaryMonth, salaryMonth.trim());
         }
@@ -190,7 +186,7 @@ public class SalaryServiceImpl implements SalaryService {
                 new Page<>(page.getPageNum(), page.getPageSize()), wrapper);
         List<Salary> list = iPage.getRecords();
         if (list == null || list.isEmpty()) {
-            return PageResult.empty();
+            return PageResult.of(iPage, List.of());
         }
         Employee emp = employeeMapper.selectById(employeeId);
         Set<Long> positionIds = list.stream()
@@ -209,13 +205,7 @@ public class SalaryServiceImpl implements SalaryService {
                 salary.getPositionId() == null ? null : positionNames.get(salary.getPositionId())
         )).collect(Collectors.toList());
 
-        PageResult<SalaryVO> result = new PageResult<>();
-        result.setRecords(vos);
-        result.setTotal(iPage.getTotal());
-        result.setPageNum(iPage.getCurrent());
-        result.setPageSize(iPage.getSize());
-        result.setPages(iPage.getPages());
-        return result;
+        return PageResult.of(iPage, vos);
     }
 
     @Override
@@ -224,7 +214,7 @@ public class SalaryServiceImpl implements SalaryService {
         LambdaQueryWrapper<Salary> wrapper = new LambdaQueryWrapper<Salary>()
                 .eq(Salary::getEmployeeId, employeeId)
                 .eq(Salary::getStatus, 1)
-                .orderByDesc(Salary::getSalaryMonth);
+                .orderByDesc(Salary::getSalaryMonth).orderByAsc(Salary::getId);
         if (StringUtils.hasText(salaryMonth)) {
             wrapper.eq(Salary::getSalaryMonth, salaryMonth.trim());
         }

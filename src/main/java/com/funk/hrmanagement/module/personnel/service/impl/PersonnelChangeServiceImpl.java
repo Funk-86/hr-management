@@ -76,10 +76,10 @@ public class PersonnelChangeServiceImpl implements PersonnelChangeService {
     public PageResult<PersonnelChangeVO> page(PersonnelChangeQueryDTO query) {
         Set<Long> scoped = resolveScopedEmployeeIds();
         if (scoped != null && scoped.isEmpty()) {
-            return PageResult.empty();
+            return PageResult.empty(query);
         }
         if (query.getEmployeeId() != null && scoped != null && !scoped.contains(query.getEmployeeId())) {
-            return PageResult.empty();
+            return PageResult.empty(query);
         }
 
         LambdaQueryWrapper<PersonnelChange> wrapper = new LambdaQueryWrapper<PersonnelChange>()
@@ -87,21 +87,15 @@ public class PersonnelChangeServiceImpl implements PersonnelChangeService {
                 .eq(query.getEmployeeId() != null, PersonnelChange::getEmployeeId, query.getEmployeeId())
                 .eq(query.getChangeType() != null, PersonnelChange::getChangeType, query.getChangeType())
                 .eq(query.getStatus() != null, PersonnelChange::getStatus, query.getStatus())
-                .orderByDesc(PersonnelChange::getCreatedAt);
+                .orderByDesc(PersonnelChange::getCreatedAt, PersonnelChange::getId);
 
         IPage<PersonnelChange> iPage = changeMapper.selectPage(
                 new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
         if (iPage.getRecords() == null || iPage.getRecords().isEmpty()) {
-            return PageResult.empty();
+            return PageResult.of(iPage, List.of());
         }
         List<PersonnelChangeVO> vos = toVos(iPage.getRecords());
-        PageResult<PersonnelChangeVO> result = new PageResult<>();
-        result.setRecords(vos);
-        result.setTotal(iPage.getTotal());
-        result.setPageNum(iPage.getCurrent());
-        result.setPageSize(iPage.getSize());
-        result.setPages(iPage.getPages());
-        return result;
+        return PageResult.of(iPage, vos);
     }
 
     @Override

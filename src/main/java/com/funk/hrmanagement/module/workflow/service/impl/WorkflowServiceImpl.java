@@ -280,7 +280,7 @@ public class WorkflowServiceImpl implements WorkflowService {
                 qw.eq(WfTask::getApplicantEmpId, empId);
             }
         }
-        qw.orderByDesc(WfTask::getCreatedAt);
+        qw.orderByDesc(WfTask::getCreatedAt, WfTask::getId);
         IPage<WfTask> iPage = wfTaskMapper.selectPage(new Page<>(page.getPageNum(), page.getPageSize()), qw);
         Map<String, String> titleMap = titleMap();
         Map<String, String> linkMap = linkMap();

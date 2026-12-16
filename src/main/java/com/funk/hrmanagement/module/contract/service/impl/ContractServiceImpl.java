@@ -46,7 +46,7 @@ public class ContractServiceImpl implements ContractService {
         var qw = new LambdaQueryWrapper<HrContract>()
                 .eq(employeeId != null, HrContract::getEmployeeId, employeeId)
                 .eq(status != null && !status.isBlank(), HrContract::getStatus, status)
-                .orderByDesc(HrContract::getCreatedAt);
+                .orderByDesc(HrContract::getCreatedAt, HrContract::getId);
         var ip = contractMapper.selectPage(new Page<>(pageNum, pageSize), qw);
         PageResult<HrContract> r = new PageResult<>();
         r.setRecords(ip.getRecords());

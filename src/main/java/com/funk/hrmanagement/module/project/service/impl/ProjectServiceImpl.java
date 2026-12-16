@@ -63,30 +63,24 @@ public class ProjectServiceImpl implements ProjectService {
         } else {
             Set<Long> projectIds = loadRelatedProjectIds(myId);
             if (projectIds.isEmpty()) {
-                return PageResult.empty();
+                return PageResult.empty(pageQuery);
             }
             wrapper.in(Project::getId, projectIds);
         }
         if (status != null) {
             wrapper.eq(Project::getStatus, status);
         }
-        wrapper.orderByDesc(Project::getCreatedAt);
+        wrapper.orderByDesc(Project::getCreatedAt, Project::getId);
 
         IPage<Project> iPage = projectMapper.selectPage(
                 new Page<>(pageQuery.getPageNum(), pageQuery.getPageSize()), wrapper);
         List<Project> records = iPage.getRecords();
         if (records == null || records.isEmpty()) {
-            return PageResult.empty();
+            return PageResult.of(iPage, List.of());
         }
 
         List<ProjectVO> vos = toVoList(records);
-        PageResult<ProjectVO> result = new PageResult<>();
-        result.setRecords(vos);
-        result.setTotal(iPage.getTotal());
-        result.setPageNum(iPage.getCurrent());
-        result.setPageSize(iPage.getSize());
-        result.setPages(iPage.getPages());
-        return result;
+        return PageResult.of(iPage, vos);
     }
 
     @Override
@@ -104,7 +98,7 @@ public class ProjectServiceImpl implements ProjectService {
                 new LambdaQueryWrapper<Task>()
                         .eq(Task::getProjectId, projectId)
                         .eq(Task::getParentId, 0)
-                        .orderByDesc(Task::getCreatedAt));
+                        .orderByDesc(Task::getCreatedAt, Task::getId));
         if (tasks.isEmpty()) {
             return List.of();
         }

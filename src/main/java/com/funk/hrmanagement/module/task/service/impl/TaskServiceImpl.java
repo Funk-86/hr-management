@@ -213,13 +213,13 @@ public class TaskServiceImpl implements TaskService {
         if (status != null) {
             wrapper.eq(Task::getStatus, status);
         }
-        wrapper.orderByDesc(Task::getCreatedAt);
+        wrapper.orderByDesc(Task::getCreatedAt, Task::getId);
 
         IPage<Task> iPage = taskMapper.selectPage(
                 new Page<>(pageQuery.getPageNum(), pageQuery.getPageSize()), wrapper);
         List<Task> tasks = iPage.getRecords();
         if (tasks == null || tasks.isEmpty()) {
-            return PageResult.empty();
+            return PageResult.of(iPage, List.of());
         }
 
         Set<Long> creatorIds = tasks.stream()
@@ -247,13 +247,7 @@ public class TaskServiceImpl implements TaskService {
                         now))
                 .toList();
 
-        PageResult<TaskVO> result = new PageResult<>();
-        result.setRecords(vos);
-        result.setTotal(iPage.getTotal());
-        result.setPageNum(iPage.getCurrent());
-        result.setPageSize(iPage.getSize());
-        result.setPages(iPage.getPages());
-        return result;
+        return PageResult.of(iPage, vos);
     }
 
     /**

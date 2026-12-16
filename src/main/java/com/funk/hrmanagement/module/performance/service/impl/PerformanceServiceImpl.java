@@ -60,7 +60,7 @@ public class PerformanceServiceImpl implements PerformanceService {
     public PageResult<PerformanceReviewVO> page(PerformanceQueryDTO query) {
         Set<Long> scoped = resolveScopedEmployeeIds(query.getDeptId(), query.getEmployeeId());
         if (scoped != null && scoped.isEmpty()) {
-            return PageResult.empty();
+            return PageResult.empty(query);
         }
 
         LambdaQueryWrapper<PerformanceReview> wrapper = new LambdaQueryWrapper<PerformanceReview>()
@@ -75,16 +75,10 @@ public class PerformanceServiceImpl implements PerformanceService {
         IPage<PerformanceReview> iPage = reviewMapper.selectPage(
                 new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
         if (iPage.getRecords() == null || iPage.getRecords().isEmpty()) {
-            return PageResult.empty();
+            return PageResult.of(iPage, List.of());
         }
         List<PerformanceReviewVO> vos = toVos(iPage.getRecords());
-        PageResult<PerformanceReviewVO> result = new PageResult<>();
-        result.setRecords(vos);
-        result.setTotal(iPage.getTotal());
-        result.setPageNum(iPage.getCurrent());
-        result.setPageSize(iPage.getSize());
-        result.setPages(iPage.getPages());
-        return result;
+        return PageResult.of(iPage, vos);
     }
 
     @Override

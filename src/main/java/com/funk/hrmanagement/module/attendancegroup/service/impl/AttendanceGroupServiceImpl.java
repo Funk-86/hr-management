@@ -115,7 +115,7 @@ public class AttendanceGroupServiceImpl implements AttendanceGroupService {
                 .eq(WorkSchedule::getGroupId, groupId)
                 .ge(from != null, WorkSchedule::getWorkDate, from)
                 .le(to != null, WorkSchedule::getWorkDate, to)
-                .orderByAsc(WorkSchedule::getWorkDate));
+                .orderByAsc(WorkSchedule::getWorkDate).orderByAsc(WorkSchedule::getId));
     }
 
     @Override

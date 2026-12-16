@@ -49,7 +49,7 @@ public class PositionServiceImpl implements PositionService {
                 new LambdaQueryWrapper<Position>()
                         .in(Position::getDeptId, deptIds)
                         .orderByAsc(Position::getDeptId)
-                        .orderByAsc(Position::getPositionName));
+                        .orderByAsc(Position::getPositionName).orderByAsc(Position::getId));
 
         Map<Long, String> deptNameMap = departmentMapper.selectBatchIds(deptIds).stream()
                 .collect(Collectors.toMap(Department::getId, Department::getDeptName, (a, b) -> a));

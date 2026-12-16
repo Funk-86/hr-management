@@ -125,7 +125,7 @@ public class NotificationServiceImpl implements NotificationService {
         LambdaQueryWrapper<Notification> wrapper = new LambdaQueryWrapper<Notification>()
                 .eq(Notification::getUserId, userId)
                 .eq(Boolean.TRUE.equals(onlyUnread), Notification::getIsRead, 0)
-                .orderByDesc(Notification::getCreatedAt);
+                .orderByDesc(Notification::getCreatedAt, Notification::getId);
 
         IPage<Notification> page = notificationMapper.selectPage(new Page<>(pageNum, pageSize), wrapper);
         IPage<NotificationVO> voPage = page.convert(this::toVO);

@@ -51,7 +51,7 @@ public class RetireServiceImpl implements RetireService {
     public List<RetireRecord> list(Long employeeId) {
         return retireRecordMapper.selectList(new LambdaQueryWrapper<RetireRecord>()
                 .eq(employeeId != null, RetireRecord::getEmployeeId, employeeId)
-                .orderByDesc(RetireRecord::getCreatedAt));
+                .orderByDesc(RetireRecord::getCreatedAt, RetireRecord::getId));
     }
 
     @Override
@@ -272,7 +272,7 @@ public class RetireServiceImpl implements RetireService {
     public List<PensionPayment> listPayments(Long employeeId) {
         return pensionPaymentMapper.selectList(new LambdaQueryWrapper<PensionPayment>()
                 .eq(employeeId != null, PensionPayment::getEmployeeId, employeeId)
-                .orderByDesc(PensionPayment::getPayMonth));
+                .orderByDesc(PensionPayment::getPayMonth).orderByAsc(PensionPayment::getId));
     }
 
     @Override

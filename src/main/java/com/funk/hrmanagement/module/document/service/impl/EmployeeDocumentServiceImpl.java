@@ -54,7 +54,7 @@ public class EmployeeDocumentServiceImpl implements EmployeeDocumentService {
     public PageResult<EmployeeDocumentVO> page(DocumentQueryDTO query) {
         Set<Long> scopedEmployeeIds = resolveScopedEmployeeIds(query);
         if (scopedEmployeeIds != null && scopedEmployeeIds.isEmpty()) {
-            return PageResult.empty();
+            return PageResult.empty(query);
         }
 
         LambdaQueryWrapper<EmployeeDocument> wrapper = new LambdaQueryWrapper<EmployeeDocument>()
@@ -67,23 +67,17 @@ public class EmployeeDocumentServiceImpl implements EmployeeDocumentService {
                         .like(EmployeeDocument::getFileName, query.getKeyword())
                         .or()
                         .like(EmployeeDocument::getRemark, query.getKeyword()))
-                .orderByDesc(EmployeeDocument::getCreatedAt);
+                .orderByDesc(EmployeeDocument::getCreatedAt, EmployeeDocument::getId);
 
         IPage<EmployeeDocument> iPage = documentMapper.selectPage(
                 new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
         List<EmployeeDocument> records = iPage.getRecords();
         if (records == null || records.isEmpty()) {
-            return PageResult.empty();
+            return PageResult.of(iPage, List.of());
         }
 
         List<EmployeeDocumentVO> vos = toVos(records);
-        PageResult<EmployeeDocumentVO> result = new PageResult<>();
-        result.setRecords(vos);
-        result.setTotal(iPage.getTotal());
-        result.setPageNum(iPage.getCurrent());
-        result.setPageSize(iPage.getSize());
-        result.setPages(iPage.getPages());
-        return result;
+        return PageResult.of(iPage, vos);
     }
 
     @Override
@@ -107,53 +101,27 @@ public class EmployeeDocumentServiceImpl implements EmployeeDocumentService {
             wrapper.le(EmployeeDocument::getExpireDate, end);
         }
 
-        boolean needEmpFilter = query.getDeptId() != null || StringUtils.hasText(query.getKeyword());
-        Map<Long, Employee> empMap;
-        if (needEmpFilter) {
-            LambdaQueryWrapper<Employee> empWrapper = new LambdaQueryWrapper<Employee>()
-                    .and(w -> w.isNull(Employee::getStatus)
-                            .or(x -> x.ne(Employee::getStatus, 3).ne(Employee::getStatus, 4)))
-                    .eq(query.getDeptId() != null, Employee::getDeptId, query.getDeptId());
-            if (StringUtils.hasText(query.getKeyword())) {
-                String kw = query.getKeyword().trim();
-                empWrapper.and(w -> w.like(Employee::getName, kw).or().like(Employee::getEmpNo, kw));
-            }
-            List<Employee> employees = employeeMapper.selectList(empWrapper);
-            if (employees.isEmpty()) {
-                return PageResult.empty();
-            }
-            empMap = employees.stream()
-                    .filter(e -> isActiveForContractExpire(e.getStatus()))
-                    .collect(Collectors.toMap(Employee::getId, e -> e, (a, b) -> a));
-            if (empMap.isEmpty()) {
-                return PageResult.empty();
-            }
-            wrapper.in(EmployeeDocument::getEmployeeId, empMap.keySet());
-        } else {
-            empMap = null;
-        }
-        wrapper.orderByAsc(EmployeeDocument::getExpireDate);
+        // 员工范围必须同时作用于 COUNT 和 LIMIT，避免先分页再过滤导致空页或总数虚高。
+        String keyword = StringUtils.hasText(query.getKeyword()) ? "%" + query.getKeyword().trim() + "%" : null;
+        wrapper.exists("""
+                SELECT 1 FROM hr_employee e
+                WHERE e.id = hr_employee_document.employee_id AND e.deleted = 0
+                  AND (e.status IS NULL OR e.status NOT IN (3, 4))
+                  AND ({0} IS NULL OR e.dept_id = {0})
+                  AND ({1} IS NULL OR e.name LIKE {1} OR e.emp_no LIKE {1})
+                """, query.getDeptId(), keyword);
+        wrapper.orderByAsc(EmployeeDocument::getExpireDate).orderByAsc(EmployeeDocument::getId);
 
         IPage<EmployeeDocument> iPage = documentMapper.selectPage(
                 new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
         List<EmployeeDocument> records = iPage.getRecords();
         if (records == null || records.isEmpty()) {
-            return PageResult.empty();
+            return PageResult.of(iPage, List.of());
         }
 
-        if (empMap == null) {
-            Set<Long> ids = records.stream().map(EmployeeDocument::getEmployeeId).collect(Collectors.toSet());
-            Map<Long, Employee> loaded = employeeMapper.selectBatchIds(ids).stream()
-                    .filter(e -> isActiveForContractExpire(e.getStatus()))
-                    .collect(Collectors.toMap(Employee::getId, e -> e, (a, b) -> a));
-            empMap = loaded;
-            records = records.stream().filter(d -> loaded.containsKey(d.getEmployeeId())).toList();
-            if (records.isEmpty()) {
-                return PageResult.empty();
-            }
-        }
-
-        final Map<Long, Employee> employeeMap = empMap;
+        Set<Long> ids = records.stream().map(EmployeeDocument::getEmployeeId).collect(Collectors.toSet());
+        Map<Long, Employee> employeeMap = employeeMapper.selectBatchIds(ids).stream()
+                .collect(Collectors.toMap(Employee::getId, e -> e));
 
         Set<Long> deptIds = employeeMap.values().stream()
                 .map(Employee::getDeptId).filter(Objects::nonNull).collect(Collectors.toSet());
@@ -182,13 +150,7 @@ public class EmployeeDocumentServiceImpl implements EmployeeDocumentService {
             vos.add(vo);
         }
 
-        PageResult<ContractExpireVO> result = new PageResult<>();
-        result.setRecords(vos);
-        result.setTotal(iPage.getTotal());
-        result.setPageNum(iPage.getCurrent());
-        result.setPageSize(iPage.getSize());
-        result.setPages(iPage.getPages());
-        return result;
+        return PageResult.of(iPage, vos);
     }
 
     @Override
@@ -336,11 +298,6 @@ public class EmployeeDocumentServiceImpl implements EmployeeDocumentService {
                 }
             }
         }
-    }
-
-    /** 合同到期工作台：排除离职(3)、退休(4) */
-    private static boolean isActiveForContractExpire(Integer status) {
-        return status == null || (status != 3 && status != 4);
     }
 
     /**
